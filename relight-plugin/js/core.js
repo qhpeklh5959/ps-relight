@@ -578,7 +578,9 @@
         var len = Math.sqrt(dx * dx + dy * dy);
         return len > 1.2 ? [dx / len, dy / len] : null;
       })(),
-      lampZ: (0.55 + 0.45 * clamp(numOr(p.headZ, 0), -1, 1)) * Math.min(w, h),
+      // 负值必须真的走到画面**后面**，否则"景深 后"永远只是"离画面更近"
+      // −100% → −0.45×画幅（在主体后）；0 → +0.55（正常距离）；+100% → +1.4
+      lampZ: (0.55 + 0.85 * clamp(numOr(p.headZ, 0), -1, 1)) * Math.min(w, h),
       lampZ0: 0.55 * Math.min(w, h),
       fanAxis: (function () {
         var dx = 0.5 - lxPos;
@@ -1407,6 +1409,17 @@
       // the *original* light is the reference: it must not be softened, or the
       // range slider cancels itself out (both terms move together)
       var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir);
+      // normalise for "the lamp is nearer/further from the picture plane": moving
+      // the lamp must not silently darken the whole subject (强度 should decide)
+      var lamSum = 0;
+      var lam0Sum = 0;
+      for (var li3 = 0; li3 < n; li3++) { lamSum += lam[li3]; lam0Sum += lam0[li3]; }
+      var distNorm = 1;
+      if (lamSum > 1e-4 && lam0Sum > 1e-4) {
+        distNorm = lam0Sum / lamSum;
+        if (distNorm < 0.65) distNorm = 0.65;
+        if (distNorm > 2.4) distNorm = 2.4;
+      }
       var diffuseSum = 0;
       var diffuseCnt = 0;
       for (var i = 0; i < n; i++) {
@@ -1446,7 +1459,7 @@
           var fres = 0.35 + 0.65 * Math.pow(1 - Math.max(0, nZ), 3);
           spec = (pNew - pOld) * prepSpec * specAmp * fres;
         }
-        var t = 5.0 * gain * inten * beamFocus * areaGain * (lam[i] - lam0[i]);
+        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * (lam[i] - lam0[i]);
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
@@ -1472,7 +1485,10 @@
         if (wc > 30) {
           wideKeep = 0.65 - 0.5 * Math.min(1, (wc - 30) / 90);
         }
-        var biasD = (diffuseSum / diffuseCnt) * wideKeep;
+        // stronger light keeps more of its lift: at 325 % the picture must get
+        // brighter, not just more contrasty
+        var liftKeep = 1 - Math.min(0.75, Math.max(0, (inten - 1) * 0.28));
+        var biasD = (diffuseSum / diffuseCnt) * wideKeep * liftKeep;
         // only the *upward* bias is removed. A back light legitimately darkens the
         // whole subject, and subtracting that would cancel it out.
         if (biasD > 1e-4) {

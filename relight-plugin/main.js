@@ -691,9 +691,11 @@ function paintAimSphere() {
     } else {
       // back light: centre dark, outer rim bright, shifted to the lamp's side
       // back light: the OUTER layers (small t) carry the rim
+      // back light: the rim sits on the lamp's side, so the offset keeps pointing
+      // at the lamp — only the brightness profile flips
       var rim = Math.max(0, (0.48 - t) / 0.48);
       litAmt = Math.pow(rim, 1.6) * (-front);
-      offDir = -1;
+      offDir = 1;
     }
     var rr = 58 * (0.19 + 0.81 * (1 - t * (0.55 + 0.35 * tight)));
     var off = 58 * 0.5 * t * 1.15 * strength * offDir;
@@ -3033,7 +3035,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.08.0";
+var BUILD = "3.09.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
