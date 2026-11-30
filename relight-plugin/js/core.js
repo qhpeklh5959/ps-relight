@@ -537,6 +537,20 @@
         return f > 2.6 ? 2.6 : f < 1 ? 1 : f;
       })(p.beamCone === undefined ? 60 : p.beamCone),
       coneCos: Math.cos((clamp(numOr(p.beamCone, 60), 5, 170) * Math.PI) / 180),
+      // the same axis the guide is drawn with: atan2(cos az, -sin az)
+      sectorAxis: (function () {
+        var a = (numOr(p.az, 0) * Math.PI) / 180;
+        return [Math.cos(Math.atan2(Math.cos(a), -Math.sin(a))), Math.sin(Math.atan2(Math.cos(a), -Math.sin(a)))];
+      })(),
+      sectorHalf: (clamp(numOr(p.beamCone, 60), 5, 120) / 2) * (Math.PI / 180),
+      sectorGeo: (function () {
+        var cone = clamp(numOr(p.beamCone, 60), 5, 120);
+        var a2 = (numOr(p.az, 0) * Math.PI) / 180;
+        var axis2 = Math.atan2(Math.cos(a2), -Math.sin(a2));
+        return shaftTrapezoid({ axis: axis2, coneDeg: cone, len: 0.85, near: 0.05 + (cone / 150) * 0.06 });
+      })(),
+      sectorCos: Math.cos((clamp(numOr(p.beamCone, 60), 5, 120) / 2) * (Math.PI / 180)),
+      sectorCosOuter: Math.cos((clamp(numOr(p.beamCone, 60), 5, 120) / 2) * 1.25 * (Math.PI / 180)),
       coneOuterCos: Math.cos((Math.min(178, clamp(numOr(p.beamCone, 60), 5, 170) * 1.25) * Math.PI) / 180),
       spill: clamp(numOr(p.spill, 0.35), 0, 1),
       lampAim: lampAimFor(lxPos, lyPos, az, el, p.headZ),
@@ -1052,7 +1066,22 @@
    * `px,py` is the lamp position in pixels, `aim` the direction its head points,
    * `zL` how high it sits above the picture plane.
    */
-  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec) {
+  function t2Clamp(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v * v * (3 - 2 * v);
+  }
+
+  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg) {
+    if (!sectorConeDeg) sectorConeDeg = 60;
+    if (!sectorAxis) { sectorAxis = [1, 0]; sectorCos = -2; sectorCosOuter = -2; }
+    var unitPx = Math.min(w, h);
+    var maxPx = Math.max(w, h);
+    var sectorNearPx = sectorGeo ? sectorGeo.near * unitPx : 0;
+    var sectorFarPx = sectorGeo ? sectorGeo.far * unitPx : 0;
+    var sectorLenPx = sectorGeo ? sectorGeo.len * maxPx : 1;
+    // half-angle straight from 光束张角 (that is what the slider means and what
+    // the guide is drawn with); the trapezoid only widens it slightly on screen
+    var sectorHalfAngle = (sectorConeDeg * Math.PI) / 360;
+    var sectorCos2 = Math.cos(Math.min(Math.PI * 0.95, sectorHalfAngle));
     var n = w * h;
     var out = new Float32Array(n);
     var invZ2 = 1 / (1.4 * zL * 1.4 * zL);
@@ -1141,7 +1170,26 @@
         var reach = (0.38 + 1.5 * softW) * Math.min(w, h);
         var att = 1 / (1 + rr / (reach * reach) * 0.65);
         void invZ2;
-        out[i] = ndl * spot * att + rimAdd;
+        // strict 2D sector: the pool must be the fan, not a disc around the lamp
+        var sdx = px - x;
+        var sdy = py - y;
+        var sector = 1;
+        if (sectorCos > -2) {
+          // angular gate matching the drawn fan's opening (no length cut: the
+          // distance falloff already decides how far the light reaches)
+          var dxs = x - px;
+          var dys = y - py;
+          var sl3 = Math.sqrt(dxs * dxs + dys * dys) || 1e-6;
+          var cosAng = (dxs * sectorAxis[0] + dys * sectorAxis[1]) / sl3;
+          var t3 = (cosAng - sectorCos2) / Math.max(1e-4, 1 - sectorCos2);
+          // wide cones behave like a soft lamp; only narrow ones become a strict
+          // wedge (that is what the guide shows and what a snoot does)
+          var mix = (60 - sectorConeDeg) / 40;
+          mix = mix < 0 ? 0 : mix > 1 ? 1 : mix;
+          if (mix > 0) sector = 1 - mix + mix * t2Clamp(t3 * 1.25);
+          if (sector <= 0.001) { out[i] = rimAdd; continue; }
+        }
+        out[i] = ndl * spot * att * sector + rimAdd;
       }
     }
     return out;
@@ -1270,12 +1318,15 @@
       var py0 = (isFinite(prep.lightY0) ? prep.lightY0 : prep.lightY) * h;
       var aim = prep.lampAim;
       var aim0 = prep.lampAim0;
-      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L);
+      var secAx = prep.sectorAxis;
+      var secCos = prep.sectorCos;
+      var secOut = prep.sectorCosOuter;
+      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone);
       var sameLamp = Math.abs(px - px0) < 0.5 && Math.abs(py - py0) < 0.5 &&
         Math.abs(aim[0] - aim0[0]) < 1e-4 && Math.abs(aim[1] - aim0[1]) < 1e-4;
       // the *original* light is the reference: it must not be softened, or the
       // range slider cancels itself out (both terms move together)
-      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0);
+      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone);
       var diffuseSum = 0;
       var diffuseCnt = 0;
       for (var i = 0; i < n; i++) {
