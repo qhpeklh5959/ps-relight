@@ -1070,6 +1070,40 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     ok("the lit side faces the lamp (left lamp → left side)", Math.abs(left) > 135, "left lamp=" + left.toFixed(0) + "°");
   }
 
+  // 光照图尺寸 ≠ 源图尺寸时，蒙版必须仍然落在正确位置
+  {
+    const SW = 400, SH = 200, MW = 100, MH = 50;
+    const MDW = 64, MDH = 32;
+    const md = new Float32Array(MDW * MDH);
+    for (let y = 0; y < MDH; y++) for (let x = 0; x < MDW; x++) md[y * MDW + x] = x >= MDW / 2 ? 1 : 0;
+    const img = new Uint8Array(SW * SH * 3).fill(120);
+    const sxm = new Float32Array(MW * MH), sym = new Float32Array(MW * MH);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const nx = (x / MW - 0.5) * 2, ny = (y / MH - 0.5) * 2, i = y * MW + x;
+      sxm[i] = nx * 0.7; sym[i] = ny * 0.7;
+    }
+    const params = {
+      az: 54, el: 64, az0: 353, el0: 64, intensity: 3, ambient: 0.5, structure: 50, relief: 100,
+      specular: 45, rim: 0, headZ: -0.5, temp: 5600, tint: 0, exposure: 0, softOpacity: 0.75,
+      pointLight: true, coneDeg: 80, beamCone: 105, lightX: 0.5, lightY: 0.5, lightX0: 0.2,
+      lightY0: 0.2, beamCount: 3, tyndall: 0, hazeDepth: 0, shadow: 0, subjectOnly: 1,
+      maskFeather: 0, subjectMask: { w: MDW, h: MDH, data: md }
+    };
+    const mapAtMapRes = coreMod.buildLightMapFromNormals(
+      { w: MW, h: MH, sx: sxm, sy: sym, flat: false }, coreMod.prepare(params, MW, MH));
+    const prep = coreMod.prepare(params, MW, MH);
+    const out = coreMod.applyLightMap(img, SW, SH, 3, mapAtMapRes, prep);
+    let l = 0, ln = 0, r = 0, rn = 0;
+    for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) {
+      const i = (y * SW + x) * 3;
+      const d = Math.abs(out[i] - img[i]);
+      if (x < SW / 2) { l += d; ln++; } else { r += d; rn++; }
+    }
+    ok("the subject mask lands correctly when the light map is smaller",
+      l / Math.max(1, ln) < 0.5 && r / Math.max(1, rn) > 5,
+      "outside=" + (l / ln).toFixed(2) + " inside=" + (r / rn).toFixed(1));
+  }
+
   // 环境光必须真的起作用（之前柔光路径里它完全没接线，0–90% 输出逐像素相同）
   {
     const W11 = 120, H11 = 120;

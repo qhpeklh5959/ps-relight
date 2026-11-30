@@ -2448,11 +2448,13 @@
     }
     var maskSoft = given ? featherMask(given, prep.maskFeather) : null;
     function maskAt(px, py) {
-      // sample the supplied selection mask by normalised position
+      // px/py are **source pixels** (the loop runs 0..w-1). Normalising them by
+      // the light-map size (mw/mh) put the mask hundreds of pixels off — that is
+      // why the relit shape looked like a displaced copy of the subject.
       if (!given) return 0;
       var src2 = maskSoft || given;
-      var gx = Math.min(src2.w - 1, Math.max(0, Math.round((px / mw) * (src2.w - 1))));
-      var gy = Math.min(src2.h - 1, Math.max(0, Math.round((py / mh) * (src2.h - 1))));
+      var gx = Math.min(src2.w - 1, Math.max(0, Math.round((px / w) * (src2.w - 1))));
+      var gy = Math.min(src2.h - 1, Math.max(0, Math.round((py / h) * (src2.h - 1))));
       return src2.data[gy * src2.w + gx];
     }
     var rays = null;
