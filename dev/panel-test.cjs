@@ -884,6 +884,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
         az: 200, el: 20, az0: 20, el0: 20, intensity: 1.5, ambient: 0.35, structure: 50,
         relief: 120, specular: 0, rim: 0, headZ: 0, temp: temp, tint: 0, exposure: 0,
         softOpacity: 0.85, pointLight: true, coneDeg: 50, beamCone: 60, lightX: 0.5, lightY: 0.5,
+        lightX0: 0.15, lightY0: 0.15,
         beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0
       }, W16, H16);
       const m = coreMod.buildSoftLightMap(f16, prep);

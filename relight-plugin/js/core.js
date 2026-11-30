@@ -1229,15 +1229,25 @@
           var dys = y - py;
           var sl3 = Math.sqrt(dxs * dxs + dys * dys) || 1e-6;
           var cosAng = (dxs * sectorAxis[0] + dys * sectorAxis[1]) / sl3;
-          // Gaussian beam instead of a hard wedge: a straight-edged cone cut the
-          // subject in half ("hard terminator"); a bell falloff never does
-          var along = dxs * sectorAxis[0] + dys * sectorAxis[1];
-          var pen = Math.max(3, Math.min(w, h) * 0.06);
-          var frontFade = t2Clamp(along / Math.max(1, pen));
-          var angOff = Math.acos(Math.max(-1, Math.min(1, cosAng)));
-          var sigma = Math.max(0.02, sectorHalfAngle * 1.15);
-          var beam = Math.exp(-0.5 * (angOff / sigma) * (angOff / sigma));
-          sector = beam * frontFade;
+          // A real spotlight is a 3D CONE, not a 2D wedge: the axis points from
+          // the lamp at the subject (including depth), so its footprint on the
+          // picture is a conic spot around the subject, not a fan.
+          var subjX = 0.5 * w;
+          var subjY = 0.55 * h;
+          var ax3 = subjX - px;
+          var ay3 = subjY - py;
+          var az3 = -zL;
+          var al3 = Math.sqrt(ax3 * ax3 + ay3 * ay3 + az3 * az3) || 1;
+          ax3 /= al3; ay3 /= al3; az3 /= al3;
+          var dx3 = x - px;
+          var dy3 = y - py;
+          var dz3 = -zL;
+          var dl3 = Math.sqrt(dx3 * dx3 + dy3 * dy3 + dz3 * dz3) || 1;
+          var cosCone = (dx3 * ax3 + dy3 * ay3 + dz3 * az3) / dl3;
+          var coneHalf = Math.max(2, Math.min(120, sectorConeDeg)) * Math.PI / 360;
+          var angCone = Math.acos(Math.max(-1, Math.min(1, cosCone)));
+          var sig = Math.max(0.015, coneHalf * 0.62);
+          sector = Math.exp(-0.5 * (angCone / sig) * (angCone / sig));
           if (sector <= 0.001) { out[i] = rimAdd; continue; }
         }
         // when the 2D fan is doing the gating, the 3D cone must not gate again:
