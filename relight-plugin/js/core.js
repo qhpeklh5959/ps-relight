@@ -1309,6 +1309,7 @@
     var specExp = 60 + 900 * Math.pow(prepSpec, 1.5);
     var specAmp = 1.9;
     var b = new Float32Array(n);
+    var bDiffuse = new Float32Array(n);   // same layer without the specular term
     var smoothB = null;   // low-passed layer, used only for the gel weight
     var sx = field.sx;
     var sy = field.sy;
@@ -1375,6 +1376,7 @@
         // an existing fill, so the change reads gentler. It scales the *change*
         // only, so "target light == original light" still means no change at all.
         b[i] = 0.5 + (softLayer - 0.5) * (1 - prepAmb * 0.75);
+        bDiffuse[i] = 0.5 + (softLayer - spec - 0.5) * (1 - prepAmb * 0.75);
         // remember the diffuse-only value: the mean correction must not eat the
         // catchlight (it is a small, bright feature, not a global lift)
         diffuseSum += (softLayer - spec - 0.5) * (1 - prepAmb * 0.75);
@@ -1395,7 +1397,7 @@
           for (var bj = 0; bj < n; bj++) b[bj] -= biasD;
         }
       }
-      return { b: b, w: w, h: h, flat: field.flat };
+      return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
     }
 
     var dirs = prep.softDirs || [prep.L];
@@ -1416,7 +1418,7 @@
       b[j] = 0.5 + 0.5 * Math.tanh(v);
     }
     zeroMeanLayer(b, n, prep.subjectMask, w, h, w, h);
-    return { b: b, w: w, h: h, flat: field.flat };
+    return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
   }
 
   /**
@@ -1427,7 +1429,24 @@
     var out = new Uint8Array(w * h * comps);
     var mw = lightMap.w;
     var mh = lightMap.h;
+    // 形体 = how soft the shading is. This is the one place both the lamp path
+    // and the directional fallback go through, so the slider can't be half-dead.
     var bf = lightMap.b;
+    var softR = Math.round(numOr(prep.radius, 1) - 1);
+    if (softR >= 1) {
+      if (lightMap.d) {
+        // blur only the diffuse shading: blurring the whole layer also smeared
+        // the catchlight into a grey blob
+        var dSmooth = blur(lightMap.d, mw, mh, softR);
+        var bMix = new Float32Array(mw * mh);
+        for (var bi4 = 0; bi4 < bMix.length; bi4++) {
+          bMix[bi4] = dSmooth[bi4] + (bf[bi4] - lightMap.d[bi4]);
+        }
+        bf = bMix;
+      } else {
+        bf = blur(bf, mw, mh, softR);
+      }
+    }
     // low-passed copy for the gel weight (see the tint line below)
     // radius scales with the map: a fixed 3 px blurred less than 0.2% of the
     // frame, which left mid-frequency colour patches from normal noise intact

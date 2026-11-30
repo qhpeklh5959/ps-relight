@@ -320,7 +320,9 @@ function coreParams() {
     // strict cone: the light must stay inside the yellow fan. A 0.35 spill used
     // to leak a third of the light outside it, which is not what the guide shows.
     spill: 0,
-    softOpacity: Math.min(1, (S.params.relief / 100) * 0.75),
+    // 0–300% maps to 0–1: the old (relief/100)*0.75 hit 1.0 at 133% and the top
+    // of the slider did nothing
+    softOpacity: Math.min(1, S.params.relief / 300),
     subjectMask: S.subject || null,
     maskFeather: S.params.maskFeather / 100,
     shadow: S.params.shadow / 100
@@ -2806,7 +2808,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.83.0";
+var BUILD = "2.84.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
