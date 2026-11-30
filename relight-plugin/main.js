@@ -408,6 +408,7 @@ function paintAllSliders() {
   for (var k in ctl) {
     if (Object.prototype.hasOwnProperty.call(ctl, k)) paintSlider(ctl[k]);
   }
+  paintAimSphere();
 }
 
 function attachSlider(c) {
@@ -613,6 +614,81 @@ function aimRingGeom(ir, wr) {
   var r = 0.34 * Math.min(ir.width, ir.height);
   void wr;
   return { cxN: cx, cyN: cy, r: r };
+}
+
+/** The 3D direction ball: the sun sits on the sphere at (转角, 俯仰). */
+function paintAimSphere() {
+  var svg = dom.aimSphere || (dom.aimSphere = document.getElementById("aim-sphere"));
+  if (!svg) return;
+  var sun = dom.aimSun || (dom.aimSun = document.getElementById("aim-sun"));
+  var ray = dom.aimRay || (dom.aimRay = document.getElementById("aim-ray"));
+  var R = 58;
+  var az = ((S.params.az + 180) * Math.PI) / 180;
+  var el = (Math.max(0, Math.min(90, S.params.el)) * Math.PI) / 180;
+  var nx = Math.sin(az) * Math.cos(el);
+  var ny = -Math.cos(az) * Math.cos(el);
+  var x = nx * R;
+  var y = ny * R;
+  if (sun) {
+    sun.setAttribute("cx", x.toFixed(1));
+    sun.setAttribute("cy", y.toFixed(1));
+  }
+  if (ray) {
+    ray.setAttribute("x2", x.toFixed(1));
+    ray.setAttribute("y2", y.toFixed(1));
+  }
+  var readAz = document.getElementById("aim-read-az");
+  var readEl = document.getElementById("aim-read-el");
+  if (readAz) readAz.textContent = Math.round(S.params.az) + "°";
+  if (readEl) readEl.textContent = "仰角 " + Math.round(S.params.el) + "°";
+}
+
+/** Drag the sun on the ball: pointer position on the disc = a point on a sphere. */
+function attachAimSphere() {
+  var svg = dom.aimSphere || (dom.aimSphere = el("aim-sphere"));
+  if (!svg) return;
+  var active = false;
+  function apply(e) {
+    var r = svg.getBoundingClientRect();
+    if (!r || !r.width) return;
+    var cx = r.left + r.width / 2;
+    var cy = r.top + r.height / 2;
+    var rad = Math.min(r.width, r.height) / 2;
+    var nx = (pointerX(e) - cx) / rad;
+    var ny = (pointerY(e) - cy) / rad;
+    var d = Math.sqrt(nx * nx + ny * ny);
+    if (d > 1) { nx /= d; ny /= d; d = 1; }
+    // orthographic sphere: distance from the centre = sin(90°-elevation)
+    var z = Math.sqrt(Math.max(0, 1 - d * d));
+    var az = Math.round(((Math.atan2(nx, -ny) * 180) / Math.PI + 180 + 360) % 360);
+    var el = Math.max(1, Math.min(89, Math.round((Math.asin(z) * 180) / Math.PI)));
+    if (az === S.params.az && el === S.params.el) return;
+    S.params.az = az;
+    S.params.el = el;
+    paintSlider(ctl.az);
+    paintSlider(ctl.el);
+    paintAimSphere();
+    paintDirPad();
+    onParamChange("az", false);
+  }
+  function move(e) { if (active) apply(e); }
+  function up() {
+    if (!active) return;
+    active = false;
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", up);
+    document.removeEventListener("pointercancel", up);
+    onParamChange("az", true);
+  }
+  svg.addEventListener("pointerdown", function (e) {
+    if (active) return;
+    active = true;
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+    apply(e);
+    if (e.preventDefault) e.preventDefault();
+  });
 }
 
 function paintAimRing(ir, wr) {
@@ -2197,6 +2273,7 @@ function schedulePreview(delay) {
 }
 
 function onParamChange(key, commit) {
+  if (key === "az" || key === "el") paintAimSphere();
   scheduleSaveState();
   if (key === "az" || key === "el") {
     paintSphere();
@@ -2811,7 +2888,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.91.0";
+var BUILD = "2.92.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3928,6 +4005,9 @@ function setupUi() {
   dom.preview = el("preview");
   dom.previewEmpty = el("preview-empty");
   dom.previewWrap = el("preview-wrap");
+  dom.aimSphere = el("aim-sphere");
+  dom.aimSun = el("aim-sun");
+  dom.aimRay = el("aim-ray");
   dom.preview.addEventListener("load", function () {
     paintLightPin();
   });
@@ -4135,6 +4215,8 @@ function setupUi() {
   paintAllSliders();
   paintSphere();
   attachSphere();
+  attachAimSphere();
+  paintAimSphere();
 
   dom.preview.style.display = "none";
   dom.previewTag.style.display = "none";
