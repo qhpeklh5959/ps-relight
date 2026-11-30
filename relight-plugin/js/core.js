@@ -1090,7 +1090,7 @@
     // half-angle straight from 光束张角 (that is what the slider means and what
     // the guide is drawn with); the trapezoid only widens it slightly on screen
     // a 5° snoot lit a razor sliver and read as "no light at all"; keep a floor
-    var sectorHalfAngle = (Math.max(sectorConeDeg, 8) * Math.PI) / 360;
+    var sectorHalfAngle = (Math.max(sectorConeDeg, 4) * Math.PI) / 360;
     // the fan IS the light shape for every cone width: the 3D cone was rejected
     // long ago (it produced a distant blob instead of the drawn trapezoid)
     var sectorActive = true;
@@ -1334,7 +1334,12 @@
 
     // point-lamp model when we know where the lamp is
     if (prep.pointLight && isFinite(prep.lightX) && isFinite(prep.lightY)) {
-      var zL = Math.max(0.35, numOr(prep.lampHeight, 0.85)) * Math.min(w, h);
+      // the lamp's *height* has to follow 灯头俯仰: with a fixed height the light
+      // always came from overhead, every face normal got the same N·L and the
+      // nose (or any local relief) simply vanished
+      var elZ = prep.L ? clamp(prep.L[2], 0, 1) : 0.7;
+      var lampH = 0.15 + 0.85 * elZ;
+      var zL = Math.max(0.22, Math.min(1, lampH)) * Math.min(w, h);
       var px = prep.lightX * w;
       var py = prep.lightY * h;
       var px0 = (isFinite(prep.lightX0) ? prep.lightX0 : prep.lightX) * w;
