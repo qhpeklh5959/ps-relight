@@ -817,37 +817,45 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     ok("full intensity really exposes the picture", at4 > at1 * 3, "100%=" + at1.toFixed(1) + " 400%=" + at4.toFixed(1));
   }
 
-  // 灯头前后（景深方向）：负值=光从背后来，中间变暗、轮廓相对更亮
+  // 位置与方向解耦：转角/俯仰是"朝向"（不改灯的位置），位置只决定光落在哪儿
   {
-    const W14 = 140, H14 = 140;
-    const sx14 = new Float32Array(W14 * H14), sy14 = new Float32Array(W14 * H14);
-    for (let y = 0; y < H14; y++) for (let x = 0; x < W14; x++) {
-      const nx = (x / W14 - 0.5) * 2, ny = (y / H14 - 0.5) * 2, r2 = nx * nx + ny * ny, i = y * W14 + x;
-      if (r2 < 0.95) { const z = Math.sqrt(1 - r2); sx14[i] = nx / z; sy14[i] = ny / z; }
+    const W15 = 160, H15 = 160;
+    const sx15 = new Float32Array(W15 * H15), sy15 = new Float32Array(W15 * H15);
+    for (let y = 0; y < H15; y++) for (let x = 0; x < W15; x++) {
+      const nx = (x / W15 - 0.5) * 2, ny = (y / H15 - 0.5) * 2, r2 = nx * nx + ny * ny, i = y * W15 + x;
+      if (r2 < 0.95) { const z = Math.sqrt(1 - r2); sx15[i] = nx / z; sy15[i] = ny / z; }
     }
-    const f14 = { w: W14, h: H14, sx: sx14, sy: sy14, flat: false };
-    function centreAndEdge(headZ) {
+    const f15 = { w: W15, h: H15, sx: sx15, sy: sy15, flat: false };
+    function centroid(az, el, lx, ly) {
       const prep = coreMod.prepare({
-        az: 180, el: 20, az0: 20, el0: 20, intensity: 1.5, ambient: 0.3, structure: 50,
-        relief: 100, specular: 0, rim: 0, headZ: headZ, temp: 5600, tint: 0, exposure: 0,
-        softOpacity: 0.85, pointLight: true, coneDeg: 50, beamCone: 70, lightX: 0.5, lightY: 0.5,
-        beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0
-      }, W14, H14);
-      const m = coreMod.buildSoftLightMap(f14, prep);
-      let c = 0, cn = 0, e = 0, en = 0;
-      for (let y = 0; y < H14; y++) for (let x = 0; x < W14; x++) {
-        const nx = (x / W14 - 0.5) * 2, ny = (y / H14 - 0.5) * 2, r = Math.sqrt(nx * nx + ny * ny);
-        if (r > 0.95) continue;
-        const v = m.b[y * W14 + x];
-        if (r < 0.3) { c += v; cn++; } else if (r > 0.6) { e += v; en++; }
+        az, el, az0: 20, el0: 20, intensity: 2, ambient: 0.3, structure: 50, relief: 100,
+        subjectOnly: 0, specular: 0, rim: 0, headZ: 0, temp: 5600, tint: 0, exposure: 0,
+        softOpacity: 0.85, pointLight: true, coneDeg: 60, beamCone: 90, lightX: lx, lightY: ly,
+        lightX0: 0.5, lightY0: 0.5, beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0
+      }, W15, H15);
+      const m = coreMod.buildSoftLightMap(f15, prep);
+      let sxSum = 0, sySum = 0, wSum = 0;
+      for (let i = 0; i < m.b.length; i++) {
+        const d = Math.abs(m.b[i] - 0.5);
+        if (d < 0.02) continue;
+        const x = i % W15, y = (i - x) / W15;
+        sxSum += x * d; sySum += y * d; wSum += d;
       }
-      return { centre: c / cn, edge: e / en };
+      if (wSum < 1e-6) return null;
+      return [sxSum / wSum / W15, sySum / wSum / H15];
     }
-    const front = centreAndEdge(0), back = centreAndEdge(-1);
-    ok("tilting the head away makes the picture back-lit", back.centre < front.centre - 0.03,
-      "front=" + front.centre.toFixed(2) + " back=" + back.centre.toFixed(2));
-    ok("back light leaves the silhouette brighter than the centre", back.edge > back.centre,
-      "edge=" + back.edge.toFixed(2) + " centre=" + back.centre.toFixed(2));
+    // 同一位置、只转朝向：受光重心应当围绕灯转到对面
+    const left = centroid(60, 40, 0.85, 0.5);
+    const right = centroid(240, 40, 0.85, 0.5);
+    ok("turning the head moves the lit area, the lamp stays put",
+      !!left && !!right && Math.abs(left[0] - right[0]) > 0.25,
+      left && right ? "az60 x=" + left[0].toFixed(2) + " az240 x=" + right[0].toFixed(2) : "no light");
+    // 同一朝向、只挪灯：受光重心跟着灯走
+    const atRight = centroid(270, 40, 0.9, 0.5);
+    const atLeft = centroid(270, 40, 0.1, 0.5);
+    ok("moving the lamp moves where the light lands",
+      !!atRight && !!atLeft && atLeft[0] < atRight[0] - 0.1,
+      atRight && atLeft ? "lamp right x=" + atRight[0].toFixed(2) + " left x=" + atLeft[0].toFixed(2) : "no light");
   }
 
   // 倍率模式必须跟着光源位置走（原来只认角度）

@@ -1104,24 +1104,12 @@
         var dx = px - x;
         var rr = dx * dx + dy * dy + zL * zL;
         var r = Math.sqrt(rr);
-        // 受光面朝向灯（位置决定），扇形只决定光往哪儿打、打不打得到：
-        // 两者缺一不可——只留扇形，拖灯就没反应了
-        var lx = dx / r;
-        var ly = dy / r;
-        var lz = zL / r;
-        // blend part of the head direction into the shading: the fan is the
-        // control, so turning it must tilt the lit side too (the lamp position
-        // still dominates, so dragging the lamp keeps working)
-        if (Lvec) {
-          var wb2 = 0.35;
-          lx = lx * (1 - wb2) + Lvec[0] * wb2;
-          ly = ly * (1 - wb2) + Lvec[1] * wb2;
-          lz = lz * (1 - wb2) + Lvec[2] * wb2;
-          var nl3 = Math.sqrt(lx * lx + ly * ly + lz * lz) || 1;
-          lx /= nl3;
-          ly /= nl3;
-          lz /= nl3;
-        }
+        // The light DIRECTION is the lamp head's aim — nothing else. Position only
+        // decides where the light lands (falloff centre + fan origin), so 转角/俯仰
+        // are a pure orientation and dragging 俯仰 no longer moves the lamp.
+        var lx = Lvec ? Lvec[0] : dx / r;
+        var ly = Lvec ? Lvec[1] : dy / r;
+        var lz = Lvec ? Lvec[2] : zL / r;
         // a head tilted away from the viewer makes the *effective* light
         // direction follow the head, so surfaces facing the camera go dark and
         // the silhouette lights up: that is a real back light
@@ -1129,7 +1117,9 @@
         if (tz < -0.001) {
           // gentler than before: -50% used to turn the light fully grazing, so
           // the picture read as "only the edges are lit"
-          var k2 = 0.45 * -tz;
+          // now that the direction is a pure orientation, the tilt can go all the
+          // way at -100% (that is the documented "rim / back light" end)
+          var k2 = 0.9 * -tz;
           lx = lx * (1 - k2) + aim[0] * k2;
           ly = ly * (1 - k2) + aim[1] * k2;
           lz = lz * (1 - k2) + aim[2] * k2;
@@ -1181,7 +1171,10 @@
         var spot = spill * 0.35 + (1 - spill * 0.35) * lobe * cone;
         // 光照范围 = 光能照多远（穿透深度）：小范围只在灯附近有光，大范围衰减很慢
         var reach = (0.38 + 1.5 * softW) * Math.min(w, h);
-        var att = 1 / (1 + rr / (reach * reach) * 0.65);
+        // 2D distance from the lamp: the old rr carried zL² as a constant bias,
+        // which flattened the falloff across the whole frame
+        var d2 = dx * dx + dy * dy;
+        var att = 1 / (1 + d2 / (reach * reach) * 0.9);
         void invZ2;
         // strict 2D sector: the pool must be the fan, not a disc around the lamp
         var sdx = px - x;
@@ -1412,7 +1405,9 @@
           wideKeep = 0.65 - 0.5 * Math.min(1, (wc - 30) / 90);
         }
         var biasD = (diffuseSum / diffuseCnt) * wideKeep;
-        if (Math.abs(biasD) > 1e-4) {
+        // only the *upward* bias is removed. A back light legitimately darkens the
+        // whole subject, and subtracting that would cancel it out.
+        if (biasD > 1e-4) {
           for (var bj = 0; bj < n; bj++) b[bj] -= biasD;
         }
       }
