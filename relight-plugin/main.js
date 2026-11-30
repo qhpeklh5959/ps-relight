@@ -1948,6 +1948,13 @@ function renderMaterialPreview() {
   }
   var prep = RL.prepare(coreParams(), fw, fh);
   var mats = effectiveMaterials(fw, fh, S.params.material / 100);
+  if (!mats || !mats.names || !mats.weights) {
+    // no classification yet: show the plain ratio instead of throwing
+    previewLog("preview: material maps missing → luminance path");
+    S.lastBranch = "ratio";
+    return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps,
+      RL.buildLightMapFromNormals(field, prep), prep);
+  }
   var map = RL.buildMaterialLightMap(field, prep, mats);
   var lo = 9, hi = 0, sum = 0;
   for (var mi = 0; mi < map.m.length; mi++) {
@@ -2795,7 +2802,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.70.0";
+var BUILD = "2.71.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -2869,6 +2876,16 @@ async function previewLog(msg) {
   } catch (e) {
     /* logging must never break the preview */
   }
+}
+
+/** Is a layer with this id still in the document? */
+function layerExists(d, id) {
+  if (!d || !id) return false;
+  var ls = d.layers || [];
+  for (var i = 0; i < ls.length; i++) {
+    if (ls[i] && ls[i].id === id) return true;
+  }
+  return false;
 }
 
 function traceMark(m) {
@@ -3135,12 +3152,20 @@ async function renderInto(d, layer, label) {
   }
   if (!out && S.params.material > 0) {
     var matPrep = RL.prepare(coreParams(), lw, lh);
-    var low2 = shadingAtMapSize(src, w, h, comps, lw, lh);
-    var mfield = depthLow
-      ? depthFieldAt(depthLow.data, depthLow.w, depthLow.h, S.params.relief / 100)
-      : RL.fieldFromLuminance(low2, lw, lh, matPrep);
     var mats = effectiveMaterials(lw, lh, S.params.material / 100);
-    out = RL.applyLightMap(src, w, h, comps, RL.buildMaterialLightMap(mfield, matPrep, mats), matPrep);
+    // effectiveMaterials returns null until a classification exists; passing it
+    // to buildMaterialLightMap threw, which killed the whole canvas preview and
+    // left an empty layer behind. Fall through to the plain ratio path instead.
+    if (mats && mats.names && mats.weights) {
+      var low2 = shadingAtMapSize(src, w, h, comps, lw, lh);
+      var mfield = depthLow
+        ? depthFieldAt(depthLow.data, depthLow.w, depthLow.h, S.params.relief / 100)
+        : RL.fieldFromLuminance(low2, lw, lh, matPrep);
+      out = RL.applyLightMap(src, w, h, comps, RL.buildMaterialLightMap(mfield, matPrep, mats), matPrep);
+      S.lastBranch = "material";
+    } else {
+      previewLog("material maps missing → plain ratio path");
+    }
   }
   if (!out) {
     var low = shadingAtMapSize(src, w, h, comps, lw, lh);
@@ -3309,9 +3334,21 @@ async function updateCanvasPreview() {
   try {
     await core.executeAsModal(
       async function () {
+        var freshLayer = !S.previewLayerId || !layerExists(d, S.previewLayerId);
         var layer = await ensurePreviewLayer(d);
         if (!layer) throw new Error("预览图层未建立");
-        await renderInto(d, layer, "Relight 预览");
+        try {
+          await renderInto(d, layer, "Relight 预览");
+        } catch (eRender) {
+          // never leave an empty 「Relight 预览」 layer behind
+          if (freshLayer) {
+            try {
+              await layer.delete();
+            } catch (eDelLayer) {}
+            S.previewLayerId = 0;
+          }
+          throw eRender;
+        }
       },
       { commandName: "Relight 画布预览" }
     );

@@ -4531,3 +4531,33 @@ var gy = Math.round((py / h) * (maskH - 1));    // 用源图高
 断言"左半（蒙版外）变化 < 0.5、右半（蒙版内）变化 > 5"。
 
 实测：**蒙版外 0.00，蒙版内 14.4** ✅
+
+---
+
+## 158. 2.71.0：倍率模式的三连问题（空图层 / 光很怪 / 材质滑杆让预览失效）——同一个根因
+
+### 现象与根因
+
+| 你说的 | 实际发生 |
+| --- | --- |
+| 倍率模式点「画布预览」创建空图层 | 渲染在写像素前抛异常 → 图层建了但没内容 |
+| 倍率的打光很怪，像锁定了材质感 | 没有法线时**掉进了材质分支**（材质感默认 60–80），光按材质 LUT 算，不再按你拖的方向 |
+| 拖材质滑块让画布预览失效 | 同一个异常：材质图还没分类出来时 `effectiveMaterials()` 返回 **null**，传给 `buildMaterialLightMap` 直接抛 |
+
+两个异常源头：
+
+1. `fieldDownsample(field)` 假定入参是法线场（有 `sx/sy`）。喂进**深度/灰度场**（有 `data`）时读 `sx[si]` 抛 TypeError。
+2. `buildMaterialLightMap(field, prep, mats)` 在 `mats === null` 时读 `mats.names` 抛 TypeError。
+
+### 修法
+
+- `fieldDownsample` 非预期类型**原样返回**；
+- 材质分支先校验 `mats && mats.names && mats.weights`，不满足就写日志并**走普通比值路径**；
+- 预览侧同样降级；
+- **画布渲染失败时删除刚建的空预览层**（`freshLayer` 判定），不再留下一层空的「Relight 预览」。
+
+### 顺带
+
+README 首图按你的意见**去掉了**（`demo/effect.png` 保留在仓库里但不再引用）。
+
+新增测试：`fieldDownsample leaves a non-normal field untouched` / `…does resample a normal field`（共 112 项）。

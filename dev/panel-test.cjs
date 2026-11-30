@@ -1104,6 +1104,16 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
       "outside=" + (l / ln).toFixed(2) + " inside=" + (r / rn).toFixed(1));
   }
 
+  // 降采样只对法线场有效；深度/灰度场必须原样返回（否则画布渲染抛错，留下空图层）
+  {
+    const depthLike = { w: 10, h: 10, data: new Uint8Array(100) };
+    const same = coreMod.fieldDownsample(depthLike, 8);
+    ok("fieldDownsample leaves a non-normal field untouched", same === depthLike, "returned " + (same === depthLike ? "same object" : "a copy"));
+    const nf = { w: 400, h: 300, sx: new Float32Array(120000), sy: new Float32Array(120000), flat: false };
+    const small = coreMod.fieldDownsample(nf, 100);
+    ok("fieldDownsample does resample a normal field", small.w === 100, String(small.w) + "x" + small.h);
+  }
+
   // 环境光必须真的起作用（之前柔光路径里它完全没接线，0–90% 输出逐像素相同）
   {
     const W11 = 120, H11 = 120;

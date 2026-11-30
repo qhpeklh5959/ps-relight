@@ -1077,6 +1077,10 @@
    */
   function fieldDownsample(field, maxSide) {
     if (!field || !field.w || !field.h) return field;
+    // only a normal field (sx/sy) can be resampled; a depth/greyscale field has
+    // `data` instead, and reading sx off it used to throw inside the canvas
+    // render — that is what left an empty 预览 layer behind
+    if (!field.sx || !field.sy) return field;
     var m = Math.max(field.w, field.h);
     if (!(maxSide > 0) || m <= maxSide) return field;
     var sc = maxSide / m;
