@@ -576,6 +576,8 @@
       softMode: numOr(p.softMode, 0) ? 1 : 0,
       exposure: Math.pow(2, clamp(numOr(p.exposure, 0), -3, 3)),
       tint: tintVector(p.temp, p.tint, p.hue),
+      // 材质感 0–100 → 0–1 (prepare 只复制已知字段，直接塞进 params 会被丢掉)
+      materialStrength: clamp(numOr(p.material, 0), 0, 100) / 100,
       az: az,
       el: el,
       az0: az0,
@@ -1087,7 +1089,8 @@
     var sectorLenPx = sectorGeo ? sectorGeo.len * maxPx : 1;
     // half-angle straight from 光束张角 (that is what the slider means and what
     // the guide is drawn with); the trapezoid only widens it slightly on screen
-    var sectorHalfAngle = (sectorConeDeg * Math.PI) / 360;
+    // a 5° snoot lit a razor sliver and read as "no light at all"; keep a floor
+    var sectorHalfAngle = (Math.max(sectorConeDeg, 8) * Math.PI) / 360;
     var sectorCos2 = Math.cos(Math.min(Math.PI * 0.95, sectorHalfAngle));
     var n = w * h;
     var out = new Float32Array(n);
@@ -1306,8 +1309,13 @@
     // tighter, brighter highlight: the old ^16 with 0.55 amp read as a grey veil
     // a real catchlight, not a veil: at 高光 45% the exponent lands around 330,
     // which lights ~1-2% of a sphere instead of the old ~79%
-    var specExp = 60 + 900 * Math.pow(prepSpec, 1.5);
-    var specAmp = 1.9;
+    var matFeel = numOr(prep.materialStrength, 1);
+    // 材质感 in 柔光: materials decide how tight the highlight is (metal tight,
+    // skin broad). Without this the slider was dead in the default mode.
+    var specExp = (60 + 900 * Math.pow(prepSpec, 1.5)) * (0.7 + 0.6 * matFeel);
+    // 材质感 also scales the highlight strength in 柔光 (0.4x .. 1.6x), otherwise
+    // the slider had no visible effect in the default algorithm
+    var specAmp = 1.9 * (0.4 + 1.2 * matFeel);
     var b = new Float32Array(n);
     var bDiffuse = new Float32Array(n);   // same layer without the specular term
     var smoothB = null;   // low-passed layer, used only for the gel weight
@@ -2506,6 +2514,13 @@
         if (wtot > 1e-4) {
           mm /= wtot;
           ss /= wtot;
+          // blend towards the neutral response so the slider really scales
+          var mStr = numOr(prep.materialStrength, 1);
+          if (mStr < 0.999) {
+            var neutralR = (amb + inten * d1) / Math.max(0.02, amb + d0);
+            mm = neutralR + (mm - neutralR) * mStr;
+            ss = ss * mStr;
+          }
         } else {
           mm = 1;
           ss = 0;

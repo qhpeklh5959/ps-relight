@@ -1127,7 +1127,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     function catchlight(spec) {
       const prep = coreMod.prepare({
         az: 90, el: 30, az0: 20, el0: 30, intensity: 1.6, softGain: 1.1, ambient: 0.3,
-        structure: 50, relief: 100, subjectOnly: 0, specular: spec, rim: 0, headZ: 0,
+        structure: 50, relief: 100, subjectOnly: 0, specular: spec, rim: 0, headZ: 0, material: 60,
         temp: 5600, tint: 0, exposure: 0, tyndall: 0, beamCount: 3, hazeStrength: 0,
         lightX: 0.05, lightY: 0.5, lightX0: 0.5, lightY0: 0.5, pointLight: true,
         coneDeg: 60, beamCone: 110, spill: 0.35, softOpacity: 1, shadow: 0
