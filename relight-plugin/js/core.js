@@ -459,6 +459,13 @@
       rimDir: [Math.sin((numOr(p.az, 0) * Math.PI) / 180), -Math.cos((numOr(p.az, 0) * Math.PI) / 180)],
       // the shafts read this value, so it must survive into prep
       beamCone: clamp(numOr(p.beamCone, 60), 5, 120),
+      // squeezing the same light into a narrower cone has to make it brighter
+      // (that is what a snoot/spot does); 60° is the neutral reference
+      beamFocus: (function (c) {
+        var cc = Math.max(4, Math.min(150, numOr(c, 60)));
+        var f = Math.pow(60 / cc, 0.55);
+        return f > 2.6 ? 2.6 : f < 1 ? 1 : f;
+      })(p.beamCone === undefined ? 60 : p.beamCone),
       coneCos: Math.cos((clamp(numOr(p.beamCone, 60), 5, 170) * Math.PI) / 180),
       coneOuterCos: Math.cos((Math.min(178, clamp(numOr(p.beamCone, 60), 5, 170) * 1.25) * Math.PI) / 180),
       spill: clamp(numOr(p.spill, 0.35), 0, 1),
@@ -1182,6 +1189,7 @@
     var sy = field.sy;
     var inten = prep.intensity;
     var gain = numOr(prep.softGain, 0.6);
+    var beamFocus = numOr(prep.beamFocus, 1);
 
     // point-lamp model when we know where the lamp is
     if (prep.pointLight && isFinite(prep.lightX) && isFinite(prep.lightY)) {
@@ -1220,12 +1228,12 @@
           var fres = 0.35 + 0.65 * Math.pow(1 - Math.max(0, nZ), 3);
           spec = (pNew - pOld) * prepSpec * specAmp * fres;
         }
-        var t = 5.0 * gain * inten * (lam[i] - lam0[i]);
+        var t = 5.0 * gain * inten * beamFocus * (lam[i] - lam0[i]);
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
         var ua = Math.abs(u);
-        var softLayer = 0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(ua, 1.6) + spec;
+        var softLayer = 0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(ua, 2.2) + spec;
         // 环境光 dilutes the relight: more ambient = the new light competes with
         // an existing fill, so the change reads gentler. It scales the *change*
         // only, so "target light == original light" still means no change at all.
@@ -1236,7 +1244,9 @@
         diffuseCnt++;
       }
       if (diffuseCnt > 0) {
-        var biasD = diffuseSum / diffuseCnt;
+        // keep 35% of the lift: removing all of it made a relight look like it did
+        // nothing at 130%. A little global lift is what "the light is on" reads as.
+        var biasD = (diffuseSum / diffuseCnt) * 0.65;
         if (Math.abs(biasD) > 1e-4) {
           for (var bj = 0; bj < n; bj++) b[bj] -= biasD;
         }
