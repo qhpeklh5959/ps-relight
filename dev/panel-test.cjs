@@ -376,15 +376,15 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   ok("apply button enabled", registry.get("btn-apply").disabled === false);
   // 拖「灯头前后」滑杆：参数与球面读数都必须跟着变
   {
-    const rowZ = [...registry.get("light-fine").children].find((r) => r.children[0].textContent === "灯头前后");
-    ok("the 灯头前后 slider exists", !!rowZ, rowZ ? "ok" : "missing");
+    const rowZ = [...registry.get("light-fine").children].find((r) => r.children[0].textContent === "景深 前/后");
+    ok("the depth slider exists", !!rowZ, rowZ ? "ok" : "missing");
     if (rowZ) {
       const track = rowZ.children[1];
       context.S.params.headZ = 0;
       track.dispatch("pointerdown", { clientX: 10, clientY: 10 });
       document.dispatch("pointermove", { clientX: 160, clientY: 10 });
       document.dispatch("pointerup", { clientX: 160, clientY: 10 });
-      ok("dragging 灯头前后 changes the depth value", Number(context.S.params.headZ) !== 0,
+      ok("dragging the depth slider changes the depth value", Number(context.S.params.headZ) !== 0,
         "headZ=" + context.S.params.headZ);
       const txt = registry.get("aim-read-el").textContent;
       ok("the ball depth readout follows the slider", !/景深 0%/.test(txt), txt);

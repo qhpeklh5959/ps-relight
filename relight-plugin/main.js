@@ -83,7 +83,8 @@ var SLIDERS = [
   { key: "subjectOnly", label: "只打主体", min: 0, max: 100, step: 5, def: 100, fmt: function (v) { return v === 0 ? "全图" : Math.round(v) + "%"; } },
   { key: "rim", label: "轮廓光", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "specular", label: "高光", min: 0, max: 100, step: 1, def: 45, fmt: function (v) { return Math.round(v) + "%"; } },
-  { key: "headZ", label: "灯头前后", min: -100, max: 100, step: 5, def: 0, inLight: true, fmt: function (v) { return Math.round(v) + "%"; } },
+  // 名字必须直接说明它是"灯在主体前/后" —— 叫「灯头前后」时用户找不到怎么把灯挪到主体后面
+  { key: "headZ", label: "景深 前/后", min: -100, max: 100, step: 5, def: 0, inLight: true, fmt: function (v) { return v === 0 ? "同层" : (v > 0 ? "前 " : "后 ") + Math.abs(Math.round(v)) + "%"; } },
   { key: "beamCone", label: "光束张角", min: 5, max: 120, step: 5, def: 60, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
   { key: "coneDeg", label: "光照范围", min: 0, max: 100, step: 5, def: 50, inLight: true, fmt: function (v) { return v === 0 ? "聚光" : v >= 100 ? "大面光" : Math.round(v) + "%"; } },
   { key: "hazeDepth", label: "景深雾", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
@@ -3009,7 +3010,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.05.0";
+var BUILD = "3.06.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
