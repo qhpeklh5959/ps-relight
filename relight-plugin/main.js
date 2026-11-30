@@ -2802,7 +2802,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.71.0";
+var BUILD = "2.72.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

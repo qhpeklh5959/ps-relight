@@ -1090,14 +1090,36 @@
     var sy = new Float32Array(dw * dh);
     var stepX = field.w / dw;
     var stepY = field.h / dh;
+    // box-average the source cells instead of point-sampling them: nearest
+    // sampling turned the normal detail into visible blocks at map resolution
+    var x0i = new Int32Array(dw);
+    var x1i = new Int32Array(dw);
+    for (var xi = 0; xi < dw; xi++) {
+      x0i[xi] = Math.min(field.w - 1, Math.floor(xi * stepX));
+      x1i[xi] = Math.min(field.w, Math.max(x0i[xi] + 1, Math.floor((xi + 1) * stepX)));
+    }
     for (var y = 0; y < dh; y++) {
-      var syi = Math.min(field.h - 1, Math.floor((y + 0.5) * stepY));
+      var y0 = Math.min(field.h - 1, Math.floor(y * stepY));
+      var y1 = Math.min(field.h, Math.max(y0 + 1, Math.floor((y + 1) * stepY)));
       for (var x = 0; x < dw; x++) {
-        var sxi = Math.min(field.w - 1, Math.floor((x + 0.5) * stepX));
-        var si = syi * field.w + sxi;
+        var xa = x0i[x];
+        var xb = x1i[x];
+        var accX = 0;
+        var accY = 0;
+        var cnt = 0;
+        for (var yy = y0; yy < y1; yy++) {
+          var row = yy * field.w;
+          for (var xx = xa; xx < xb; xx++) {
+            accX += field.sx[row + xx];
+            accY += field.sy[row + xx];
+            cnt++;
+          }
+        }
         var di = y * dw + x;
-        sx[di] = field.sx[si];
-        sy[di] = field.sy[si];
+        if (cnt > 0) {
+          sx[di] = accX / cnt;
+          sy[di] = accY / cnt;
+        }
       }
     }
     return { w: dw, h: dh, sx: sx, sy: sy, flat: field.flat, fromNormals: field.fromNormals };
@@ -1752,7 +1774,13 @@
         sp[i] = dv > 0 ? dv * prep.specular : 0;
       }
     }
-    return { m: m, s: sp, w: w, h: h, flat: field.flat };
+    // light low-pass on the multiplier: the normals flip per umbrella rib, and
+    // feeding that straight into the ratio produced visible stripes
+    var smooth = blur(m, w, h, 2);
+    // the specular map is just as spiky on ribbed surfaces; smoothing it removes
+    // the blocky highlights without touching the broad shading
+    var spSmooth = blur(sp, w, h, 2);
+    return { m: smooth, s: spSmooth, w: w, h: h, flat: field.flat };
   }
 
   /**
