@@ -571,6 +571,13 @@
       // 0 % = a normal working distance in front of the subject; the slider moves
       // the lamp from almost in-plane (grazing) to well in front (frontal).
       // A raw 0 would put the lamp *inside* the picture plane and light nothing.
+      // 灯离主体足够远时，光线近似平行（像太阳）：方向不再逐像素变化
+      farDir: (function () {
+        var dx = 0.5 - lxPos;
+        var dy = 0.55 - lyPos;
+        var len = Math.sqrt(dx * dx + dy * dy);
+        return len > 1.2 ? [dx / len, dy / len] : null;
+      })(),
       lampZ: (0.55 + 0.45 * clamp(numOr(p.headZ, 0), -1, 1)) * Math.min(w, h),
       lampZ0: 0.55 * Math.min(w, h),
       fanAxis: (function () {
@@ -1098,7 +1105,7 @@
     return v < 0 ? 0 : v > 1 ? 1 : v * v * (3 - 2 * v);
   }
 
-  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg) {
+  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg, farDir) {
     if (!sectorConeDeg) sectorConeDeg = 60;
     if (!sectorAxis) { sectorAxis = [1, 0]; sectorCos = -2; sectorCosOuter = -2; }
     var unitPx = Math.min(w, h);
@@ -1127,10 +1134,24 @@
         // 灯在主体前（z>0）→ 面向观众的面亮（平光）；
         // 灯在主体后（z<0）→ 面向观众的面暗、轮廓亮（逆光）。不需要"朝向"。
         var dz2 = zL;                      // zL 现在承载景深（可正可负）
-        var r3 = Math.sqrt(dx * dx + dy * dy + dz2 * dz2) || 1;
-        var lx = dx / r3;
-        var ly = dy / r3;
-        var lz = dz2 / r3;
+        var r3;
+        var lx;
+        var ly;
+        var lz;
+        if (farDir) {
+          // distant lamp: every pixel sees the same direction (parallel rays)
+          lx = -farDir[0];
+          ly = -farDir[1];
+          lz = dz2 > 0 ? dz2 / Math.sqrt(dz2 * dz2 + w * w) : 0;
+          var nrm2 = Math.sqrt(lx * lx + ly * ly + lz * lz) || 1;
+          lx /= nrm2; ly /= nrm2; lz /= nrm2;
+          r3 = Math.sqrt(w * w + h * h);
+        } else {
+          r3 = Math.sqrt(dx * dx + dy * dy + dz2 * dz2) || 1;
+          lx = dx / r3;
+          ly = dy / r3;
+          lz = dz2 / r3;
+        }
         // a head tilted away from the viewer makes the *effective* light
         // direction follow the head, so surfaces facing the camera go dark and
         // the silhouette lights up: that is a real back light
@@ -1365,7 +1386,7 @@
       var secAx = prep.sectorAxis;
       var secCos = prep.sectorCos;
       var secOut = prep.sectorCosOuter;
-      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone);
+      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir);
       // area normalisation: a narrow beam covers a small area, so the same light
       // piles up and everything got brighter as the cone narrowed. Normalise by
       // sqrt(coverage) so widening no longer reads as "the light died".
@@ -1378,7 +1399,7 @@
         Math.abs(aim[0] - aim0[0]) < 1e-4 && Math.abs(aim[1] - aim0[1]) < 1e-4;
       // the *original* light is the reference: it must not be softened, or the
       // range slider cancels itself out (both terms move together)
-      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone);
+      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir);
       var diffuseSum = 0;
       var diffuseCnt = 0;
       for (var i = 0; i < n; i++) {

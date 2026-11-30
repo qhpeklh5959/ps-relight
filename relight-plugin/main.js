@@ -634,7 +634,9 @@ function paintAimSphere() {
   var x = (lx - 0.5) * 2 * R;
   var y = (ly - 0.55) * 2 * R;
   var d = Math.sqrt(x * x + y * y);
-  if (d > R * 0.96) { x = (x / d) * R * 0.96; y = (y / d) * R * 0.96; }
+  var outside = d > R * 0.96;
+  var far = d > R * 2.4;   // ≈ 1.2 frame widths away → parallel rays
+  if (outside) { x = (x / d) * R * 0.96; y = (y / d) * R * 0.96; }
   if (sun) {
     sun.setAttribute("cx", x.toFixed(1));
     sun.setAttribute("cy", y.toFixed(1));
@@ -665,7 +667,10 @@ function paintAimSphere() {
   }
   var readAz = document.getElementById("aim-read-az");
   var readEl = document.getElementById("aim-read-el");
-  if (readAz) readAz.textContent = "位置 " + Math.round(lx * 100) + "% / " + Math.round(ly * 100) + "%";
+  if (readAz) {
+    readAz.textContent = "位置 " + Math.round(lx * 100) + "% / " + Math.round(ly * 100) + "%" +
+      (far ? "（远方·平行光）" : outside ? "（画面外）" : "");
+  }
   if (readEl) readEl.textContent = "景深 " + (depth > 0 ? "前 " : depth < 0 ? "后 " : "") + Math.abs(Math.round(depth)) + "%";
 }
 
@@ -717,10 +722,11 @@ function attachAimSphere() {
     var ny = (pointerY(e) - cy) / rad;
     // the disc maps to the frame; ±0.96 of the radius = the frame edge, so the
     // lamp can also be dragged just outside the picture
-    var lx = 0.5 + (nx / 0.96) * 0.5;
-    var ly = 0.55 + (ny / 0.96) * 0.5;
-    lx = Math.max(-0.6, Math.min(1.6, lx));
-    ly = Math.max(-0.6, Math.min(1.6, ly));
+    // 球面 = 画面（球半径 = 画面一半），拖出球就是画面外；再远一点就是"远方灯"
+    var lx = 0.5 + (nx / 1.0) * 0.5;
+    var ly = 0.55 + (ny / 1.0) * 0.5;
+    lx = Math.max(-1.5, Math.min(2.5, lx));
+    ly = Math.max(-1.5, Math.min(2.5, ly));
     if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
     S.lightX = lx;
     S.lightY = ly;
@@ -2960,7 +2966,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.98.0";
+var BUILD = "2.99.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
