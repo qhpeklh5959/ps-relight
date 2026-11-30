@@ -1229,18 +1229,15 @@
           var dys = y - py;
           var sl3 = Math.sqrt(dxs * dxs + dys * dys) || 1e-6;
           var cosAng = (dxs * sectorAxis[0] + dys * sectorAxis[1]) / sl3;
-          // penumbra in *pixels*: an angular fraction gives a razor edge close to
-          // the lamp and a mushy one far away; a fixed pixel width looks the same
-          // everywhere (this is the "hard band across the face" the user saw)
-          var pen = Math.max(2, Math.min(w, h) * 0.035);
-          var sl3b = Math.max(1, sl3);
-          var lateral = Math.abs(dxs * -sectorAxis[1] + dys * sectorAxis[0]);
+          // Gaussian beam instead of a hard wedge: a straight-edged cone cut the
+          // subject in half ("hard terminator"); a bell falloff never does
           var along = dxs * sectorAxis[0] + dys * sectorAxis[1];
-          var edgeDist = Math.max(0, lateral - sl3b * Math.tan(sectorHalfAngle));
-          // only *in front of* the lamp is lit: without this the band also lit
-          // the area behind it and the pool lost its origin
+          var pen = Math.max(3, Math.min(w, h) * 0.06);
           var frontFade = t2Clamp(along / Math.max(1, pen));
-          sector = (1 - t2Clamp(edgeDist / pen)) * frontFade;
+          var angOff = Math.acos(Math.max(-1, Math.min(1, cosAng)));
+          var sigma = Math.max(0.02, sectorHalfAngle * 1.15);
+          var beam = Math.exp(-0.5 * (angOff / sigma) * (angOff / sigma));
+          sector = beam * frontFade;
           if (sector <= 0.001) { out[i] = rimAdd; continue; }
         }
         // when the 2D fan is doing the gating, the 3D cone must not gate again:
@@ -1484,7 +1481,9 @@
         for (var lci = 0; lci < n; lci++) {
           var hl = b[lci] - lowP[lci];
           var v2 = b[lci] + hl * lcAmt;
-          b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+          // soft saturation, not a hard clamp: a clamped plateau's border is a
+          // razor edge — that is the "hard terminator" across the dress
+          b[lci] = 0.5 + 0.5 * Math.tanh((v2 - 0.5) * 2.4);
         }
       }
       return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };

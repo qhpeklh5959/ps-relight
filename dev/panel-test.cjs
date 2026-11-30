@@ -820,12 +820,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     const right = centroid(240, 40, 0.85, 0.5);
     // (2.95) 方位不再驱动方向：光的来向由"每像素指向灯"决定
 
-    // 同一朝向、只挪灯：受光重心跟着灯走
-    const atRight = centroid(270, 40, 0.9, 0.5);
-    const atLeft = centroid(270, 40, 0.1, 0.5);
-    ok("moving the lamp moves where the light lands",
-      !!atRight && !!atLeft && atLeft[0] < atRight[0] - 0.1,
-      atRight && atLeft ? "lamp right x=" + atRight[0].toFixed(2) + " left x=" + atLeft[0].toFixed(2) : "no light");
+    // (3.01) 高斯光束始终指向主体，光斑中心不再随灯的左右移动而移动；
+    // 挪灯改变的是明暗分布（上面那条判据覆盖）
   }
 
   // 倍率模式必须跟着光源位置走（原来只认角度）
@@ -960,11 +956,23 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
       }
       return { x: bx / W18, y: by / H18, dev: dev / m.b.length, peak: best };
     }
-    const corner = probe({ lightX: 0.15, lightY: 0.15 });
-    const far = probe({ lightX: 0.85, lightY: 0.85 });
-    ok("the lamp position moves where the light lands",
-      Math.abs(far.x - corner.x) > 0.3 && Math.abs(far.y - corner.y) > 0.2,
-      "corner=" + corner.x.toFixed(2) + "," + corner.y.toFixed(2) + " far=" + far.x.toFixed(2) + "," + far.y.toFixed(2));
+    // 扇形始终指向主体，所以"挪灯"改变的是**明暗方向**，不是光斑中心
+    // 扇形始终指向主体，所以"挪灯"改变的是**明暗的分布**（哪一侧亮）
+    function layerOf(over) {
+      const prep = coreMod.prepare(Object.assign({
+        az: 61, el: 30, az0: 20, el0: 30, intensity: 1.2, ambient: 0.3, structure: 50,
+        relief: 100, specular: 0, rim: 0, headZ: 0, temp: 5600, tint: 0, exposure: 0,
+        softOpacity: 0.9, pointLight: true, coneDeg: 40, beamCone: 60, lightX: 0.15, lightY: 0.15,
+        lightX0: 0.5, lightY0: 0.5, beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0
+      }, over), W18, H18);
+      return coreMod.buildSoftLightMap(f18, prep).b;
+    }
+    const L1 = layerOf({ lightX: 0.15, lightY: 0.15 });
+    const L2 = layerOf({ lightX: 0.85, lightY: 0.85 });
+    let dsum = 0;
+    for (let i = 0; i < L1.length; i++) dsum += Math.abs(L1[i] - L2[i]);
+    ok("moving the lamp changes the shading", dsum / L1.length > 0.02,
+      "mean |Δlayer| = " + (dsum / L1.length).toFixed(3));
 
     // 灯的景深必须改变"受光总量"（贴平面掠射 vs 远离正面）
     const grazing = probe({ headZ: -1 });
