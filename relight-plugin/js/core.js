@@ -1145,6 +1145,7 @@
     var specExp = 60 + 900 * Math.pow(prepSpec, 1.5);
     var specAmp = 1.9;
     var b = new Float32Array(n);
+    var smoothB = null;   // low-passed layer, used only for the gel weight
     var sx = field.sx;
     var sy = field.sy;
     var inten = prep.intensity;
@@ -1224,6 +1225,10 @@
     var mw = lightMap.w;
     var mh = lightMap.h;
     var bf = lightMap.b;
+    // low-passed copy for the gel weight (see the tint line below)
+    // radius scales with the map: a fixed 3 px blurred less than 0.2% of the
+    // frame, which left mid-frequency colour patches from normal noise intact
+    var smoothB = blur(bf, mw, mh, Math.max(2, Math.round(mw * 0.012)));
     var op = clamp(numOr(prep.softOpacity, 0.75), 0, 1);
     // soft light alone caps at ±50% brightness, so a "full power" relight never
     // looked exposed. Above 100% the bright side also gets a real burn.
@@ -1390,11 +1395,24 @@
           }
           // colour temperature is a gel on the *new light*: weight it by how much
           // this pixel was lit, otherwise it just re-grades the whole subject
-          var litW = (bb - 0.5) * 2;
+          // use the *smoothed* layer for the gel weight: taking it from the raw
+          // layer made the colour vary with normal noise, which showed up as
+          // coloured blotches on smooth skin
+          // bilinear on the smoothed layer as well: nearest sampling made the gel
+          // weight step every map pixel, which at 9504/1600 is ~6 image px and
+          // read as colour blocks
+          var bbGel = bb;
+          if (smoothB) {
+            var sA = smoothB[y0 * mw + x0] + (smoothB[y0 * mw + x1] - smoothB[y0 * mw + x0]) * fx;
+            var sB = smoothB[y1 * mw + x0] + (smoothB[y1 * mw + x1] - smoothB[y1 * mw + x0]) * fx;
+            bbGel = sA + (sB - sA) * fy;
+          }
+          var litW = (bbGel - 0.5) * 2;
           if (litW < 0) litW = 0;
           else if (litW > 1) litW = 1;
-          // a gel on the new light: linear in "how lit" (squaring it made the
-          // colour temperature almost invisible), and strong enough to read
+          // a gel tints the lit side (the shadow side must stay neutral, which is
+          // what the user asked for). The weight comes from the *low-passed*
+          // layer so it no longer tracks the normal map's local noise.
           val *= 1 + (mul[ci] - 1) * opEff * litW * 3.2;
           // over-drive: the part of the layer that brightens keeps pushing past
           // what soft light can do, which is what "more exposure" feels like
