@@ -1714,7 +1714,11 @@
         // covered the subject)
         var g2 = Math.sqrt(gdx * gdx + gdy * gdy) || 1;
         var gl = Math.sqrt(gdx * gdx + gdy * gdy + lpz * lpz) || 1;
-        var cosA2 = (gdx * aim2[0] + gdy * aim2[1]) / g2;
+        // normalise the aim's in-plane part too: with headZ the 3D aim has
+        // |xy| ≈ 0.5, so an un-normalised dot product could never reach the
+        // cone's cosine and the gate stayed closed (ratio came out ≡ 1)
+        var alen = Math.sqrt(aim2[0] * aim2[0] + aim2[1] * aim2[1]) || 1;
+        var cosA2 = (gdx * aim2[0] + gdy * aim2[1]) / (g2 * alen);
         var gate = 1;
         if (isFinite(prep.coneCos)) {
           if (cosA2 <= prep.coneOuterCos) gate = 0.06;
