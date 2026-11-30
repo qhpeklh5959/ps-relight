@@ -6,3 +6,6 @@ demo/
 # 依赖与系统文件
 node_modules/
 .DS_Store
+
+# 第三方参考代码（非本项目版权，不入库）
+reference/
