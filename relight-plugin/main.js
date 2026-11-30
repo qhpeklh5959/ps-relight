@@ -3033,7 +3033,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.07.0";
+var BUILD = "3.08.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3235,7 +3235,7 @@ function shadingAtMapSize(src, w, h, comps, lw, lh) {
  * Shared by "应用到新图层" and by the on-canvas preview, so what you see on the
  * canvas is produced by exactly the same code as what gets applied.
  */
-async function renderInto(d, layer, label) {
+async function renderInto(d, layer, label, force) {
   // Read the *composite* rather than the stamped layer: the stamped layer
   // may be a copy of whatever was selected (a hidden depth or lighting
   // reference, an adjustment layer...), while the composite is always the
@@ -3421,7 +3421,9 @@ async function renderInto(d, layer, label) {
   // defeated the cache entirely (every canvas render re-read 180 MB).
   // Identical renders are skipped before the expensive putPixels.
   var outSig = bufferSignature(out);
-  if (S.lastCanvasSig === outSig) {
+  // `force` is set when the preview layer was just created: skipping the write
+  // would leave a brand-new EMPTY layer behind (the "空图层" bug)
+  if (!force && S.lastCanvasSig === outSig) {
     previewLog("canvas skipped (identical)");
     // this early return used to leave the layer hidden (it is hidden for the
     // composite read at the top of this function)
@@ -3576,15 +3578,17 @@ async function updateCanvasPreview() {
         var layer = await ensurePreviewLayer(d);
         if (!layer) throw new Error("预览图层未建立");
         try {
-          await renderInto(d, layer, "Relight 预览");
+          await renderInto(d, layer, "Relight 预览", freshLayer);
         } catch (eRender) {
-          // never leave an empty 「Relight 预览」 layer behind
-          if (freshLayer) {
-            try {
-              await layer.delete();
-            } catch (eDelLayer) {}
-            S.previewLayerId = 0;
-          }
+          // never leave an empty 「Relight 预览」 layer behind — and *always*
+          // delete it, not only when it was created this call: a stale empty
+          // layer from an earlier failure looked like "又造出来一个空图层"
+          previewLog("canvas render FAILED: " + errText(eRender) + " | " + (eRender && eRender.stack || ""));
+          try {
+            await layer.delete();
+          } catch (eDelLayer) {}
+          S.previewLayerId = 0;
+          S.lastCanvasSig = null;
           throw eRender;
         } finally {
           // the render hides the layer to read the composite; if it throws in
