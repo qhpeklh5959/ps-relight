@@ -1,0 +1,4465 @@
+/*
+ * Relight — Photoshop UXP panel.
+ *
+ * The panel keeps a downscaled copy of the document composite, relights it for
+ * the live preview (drawn with a PNG data URL, since UXP has no <canvas>), and
+ * on "apply" relights the full resolution pixels through the Photoshop Imaging
+ * API into a new layer.
+ */
+"use strict";
+
+var uxp = require("uxp");
+var ps = require("photoshop");
+var app = ps.app;
+var core = ps.core;
+var action = ps.action;
+var imaging = ps.imaging;
+var fsLocal = uxp.storage.localFileSystem;
+var formats = uxp.storage.formats;
+
+var RL = require("./js/core.js");
+/**
+ * batchPlay wrapper.
+ *
+ * Photoshop answers some perfectly harmless requests (transform on a locked
+ * layer, duplicate with nothing selected, deselect when nothing is selected)
+ * with a modal "命令当前不可用 / could not complete the command" dialog, which
+ * blocks the panel. Every descriptor therefore carries dialogOptions
+ * "dontDisplay", and failures come back as null instead of a modal.
+ */
+async function bp(list, opts) {
+  var clean = [];
+  for (var i = 0; i < list.length; i++) {
+    var d = list[i];
+    if (!d || typeof d !== "object") continue;
+    if (!d._options) d._options = {};
+    d._options.dialogOptions = "dontDisplay";
+    clean.push(d);
+  }
+  try {
+    return await action.batchPlay(clean, opts || {});
+  } catch (e) {
+    return null;
+  }
+}
+
+
+var PNG = require("./js/png.js");
+var Comfy = require("./js/comfy.js");
+
+/* ------------------------------------------------------------------ *
+ * constants
+ * ------------------------------------------------------------------ */
+
+var PREVIEW_MAX_W = 640;
+var PREVIEW_MAX_H = 560;
+var PREVIEW_SMALL_W = 520; // big documents: preview is only this large
+var PREVIEW_SMALL_H = 460;
+var BIG_DOC_MP = 40;      // above this: low-res preview, live render only if it is cheap
+var LIGHTMAP_MAX = 1600;  // shading map resolution for full-size renders (the
+                          // normal map keeps its own, much higher, resolution)
+var NORMALS_MAX = 4096;   // normal/depth maps are read at this resolution, not the
+                          // 520 px preview size (that is why terminator edges looked
+                          // coarse and stepped)
+var MAX_MEGAPIXELS = 200;
+var COMFY_EXPORT_MAX = 2048; // hard ceiling, just to avoid pathological documents
+var DEFAULT_AZ = 315;
+var DEFAULT_EL = 40;
+
+var SLIDERS = [
+  { key: "az", label: "灯头转角", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "el", label: "灯头俯仰", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "intensity", label: "强度", min: 0, max: 400, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "ambient", label: "环境光", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
+  { key: "tint", label: "色调", min: -100, max: 100, step: 1, def: 0, bipolar: true, fmt: function (v) { return (v > 0 ? "+" : "") + Math.round(v); } },
+  { key: "structure", label: "形体", min: 0, max: 100, step: 1, def: 50, fmt: function (v) { return Math.round(v); } },
+  { key: "relief", label: "起伏", min: 0, max: 300, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "material", label: "材质感", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "maskFeather", label: "边缘羽化", min: 0, max: 100, step: 5, def: 35, fmt: function (v) { return v === 0 ? "硬边" : Math.round(v) + "%"; } },
+  { key: "subjectOnly", label: "只打主体", min: 0, max: 100, step: 5, def: 100, fmt: function (v) { return v === 0 ? "全图" : Math.round(v) + "%"; } },
+  { key: "rim", label: "轮廓光", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "specular", label: "高光", min: 0, max: 100, step: 1, def: 45, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "headZ", label: "灯头前后", min: -100, max: 100, step: 5, def: 0, inLight: true, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "beamCone", label: "光束张角", min: 5, max: 120, step: 5, def: 60, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "coneDeg", label: "光照范围", min: 0, max: 100, step: 5, def: 50, inLight: true, fmt: function (v) { return v === 0 ? "聚光" : v >= 100 ? "大面光" : Math.round(v) + "%"; } },
+  { key: "hazeDepth", label: "景深雾", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "beamCount", label: "光柱数", min: 1, max: 12, step: 1, def: 3, fmt: function (v) { return Math.round(v) + " 道"; } },
+  { key: "tyndall", label: "丁达尔", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "shadow", label: "投影", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "exposure", label: "曝光", min: -200, max: 200, step: 5, def: 0, bipolar: true, fmt: function (v) { return (v > 0 ? "+" : "") + (v / 100).toFixed(2) + " EV"; } }
+];
+
+/* ------------------------------------------------------------------ *
+ * state
+ * ------------------------------------------------------------------ */
+
+var S = {
+  params: {},
+  sourceAz: DEFAULT_AZ,
+  sourceEl: DEFAULT_EL,
+  src: null,            // { w, h, comps, data } downscaled composite
+  beforeURL: "",
+  afterURL: "",
+  lastRender: 0,
+  docKey: "",
+  busy: false,
+  timer: 0,
+  suppressUntil: 0,
+  pending: 0,
+  listening: false,
+  built: false,
+  showBefore: false,
+  depth: null,       // { w, h, data } effective depth buffer (preview resolution)
+  depthRaw: null,    // same, before the invert toggle
+  depthLayerId: 0,
+  depthInvert: false,
+  depthScale: 1,     // depth relief calibration solved from the picture
+  depthSolved: false,
+  mat: null,         // cached auto material classification (small resolution)
+  matKey: "",
+  bigDoc: false,
+  lastMs: 0,
+  flipNormalY: false,
+  comfyUrl: "http://127.0.0.1:8188",
+  comfyExport: 2048,
+  comfyWorkflow: null,
+  subjectNormals: false,
+  normalsRaw: null,
+  subject: null,     // {w,h,data:Float32Array 0..1} from a Photoshop selection
+  softMode: true,   // soft-light lighting layer (retoucher style) vs ratio multiply
+  canvasPreview: false, // render the result onto the canvas while adjusting
+  previewLayerId: 0,
+  canvasTimer: 0,
+  watchTimer: 0,
+  pendingApply: false,
+  ref: null,         // lighting reference: luminance of another layer, preview res
+  refLayerId: 0      // the layer it came from (hidden so it stays out of the shot)
+};
+
+var MAT_SMALL = 160; // classification resolution
+
+var ctl = {}; // slider controllers by key
+var dom = {};
+
+/* ------------------------------------------------------------------ *
+ * helpers
+ * ------------------------------------------------------------------ */
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function errText(e) {
+  if (!e) return "未知错误";
+  var m = e.message || String(e);
+  if (e.number) m += " (" + e.number + ")";
+  return m;
+}
+
+function setStatus(text, kind) {
+  if (!dom.status) return;
+  dom.status.textContent = text;
+  dom.status.className = "status" + (kind ? " " + kind : "");
+}
+
+/**
+ * Pointer coordinates, from whichever field the host actually fills in.
+ *
+ * UXP's PointerEvent does not always carry the whole MouseEvent surface: real
+ * events normally have clientX/clientY, but synthesized ones (and some UXP
+ * builds) only have some of the fields. Reading them defensively keeps a drag
+ * from turning the parameters into NaN.
+ */
+function pointerX(e) {
+  if (!e) return null;
+  if (typeof e.clientX === "number") return e.clientX;
+  if (typeof e.pageX === "number") return e.pageX;
+  if (typeof e.offsetX === "number") return e.offsetX;
+  var n = e.nativeEvent;
+  if (n && typeof n.clientX === "number") return n.clientX;
+  return null;
+}
+
+function pointerY(e) {
+  if (!e) return null;
+  if (typeof e.clientY === "number") return e.clientY;
+  if (typeof e.pageY === "number") return e.pageY;
+  if (typeof e.offsetY === "number") return e.offsetY;
+  var n = e.nativeEvent;
+  if (n && typeof n.clientY === "number") return n.clientY;
+  return null;
+}
+
+function measure(node) {
+  try {
+    var r = node.getBoundingClientRect();
+    if (r && r.width > 12) return { left: r.left, width: r.width };
+  } catch (e) {
+    /* getBoundingClientRect may not exist */
+  }
+  return null;
+}
+
+function activeDoc() {
+  try {
+    var d = app.activeDocument;
+    return d && d.id ? d : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function docBits(d) {
+  // PS <= 26 returns a number here; PS 27+ returns an enum string ("bitDepth8").
+  try {
+    var b = d.bitsPerChannel;
+    if (typeof b === "number") return b;
+    var m = /(\d+)/.exec(String(b));
+    return m ? Number(m[1]) : 8;
+  } catch (e) {
+    return 8;
+  }
+}
+
+/**
+ * Raw bytes of a UXP ImageData.
+ *
+ * Photoshop 24–26 expose `.data` (a Uint8Array). PS 27+ removed it in favour of
+ * the async `getData({ chunky: true })`, which resolves to the byte array.
+ * Both paths are supported so one build runs on old and new hosts.
+ */
+async function imageBytes(idata) {
+  if (!idata) throw new Error("没有拿到图像数据");
+  if (idata.data) return idata.data;
+  if (typeof idata.getData === "function") {
+    var got = idata.getData({ chunky: true });
+    if (got && typeof got.then === "function") got = await got;
+    if (got && got.length) return got;
+    got = idata.getData();
+    if (got && typeof got.then === "function") got = await got;
+    if (got && got.length) return got;
+  }
+  throw new Error("当前 Photoshop 的 Imaging API 不提供图像字节（需要 getData 或 data）");
+}
+
+function docSize(d) {
+  var w = d.width;
+  var h = d.height;
+  if (w && typeof w === "object" && typeof w.value === "number") w = w.value;
+  if (h && typeof h === "object" && typeof h.value === "number") h = h.value;
+  return { w: Math.round(Number(w)), h: Math.round(Number(h)) };
+}
+
+function packRGB(src, comps) {
+  if (comps === 3) return src;
+  var n = (src.length / comps) | 0;
+  var out = new Uint8Array(n * 3);
+  for (var i = 0; i < n; i++) {
+    out[i * 3] = src[i * comps];
+    out[i * 3 + 1] = src[i * comps + 1];
+    out[i * 3 + 2] = src[i * comps + 2];
+  }
+  return out;
+}
+
+/**
+ * Angle (degrees) between the light the user is dialling in and the light the
+ * image is assumed to have been lit with. Large angles need the ratio
+ * (amb + N·L1) / (amb + N·L0) to swing wildly in the terminator, which shows up
+ * as dark rings and swirls on real photographs.
+ */
+function lightAngleFromSource() {
+  var toRad = Math.PI / 180;
+  var a0 = S.sourceAz * toRad;
+  var e0 = S.sourceEl * toRad;
+  var a1 = S.params.az * toRad;
+  var e1 = S.params.el * toRad;
+  var d = Math.sin(e0) * Math.sin(e1) + Math.cos(e0) * Math.cos(e1) * Math.cos(a1 - a0);
+  d = Math.max(-1, Math.min(1, d));
+  return (Math.acos(d) * 180) / Math.PI;
+}
+
+function coreParams() {
+  return {
+    az: S.params.az,
+    el: S.params.el,
+    az0: S.sourceAz,
+    el0: S.sourceEl,
+    intensity: S.params.intensity / 100,
+    softGain: 0.6 * Math.pow(Math.max(0.05, S.params.intensity / 100), 1.15),
+    ambient: S.params.ambient / 100,
+    structure: S.params.structure,
+    relief: S.params.relief,
+    subjectOnly: S.params.subjectOnly / 100,
+    maskFeather: S.params.maskFeather / 100,
+    specular: S.params.specular,
+    rim: S.params.rim / 100,
+    temp: S.params.temp,
+    tint: S.params.tint,
+    exposure: S.params.exposure / 100,
+    tyndall: S.params.tyndall / 100,
+    beamCount: S.params.beamCount,
+    hazeMap: buildHazeMap(),
+    hazeStrength: S.params.hazeDepth / 100,
+    lightX: typeof S.lightX === "number" ? S.lightX : undefined,
+    lightY: typeof S.lightY === "number" ? S.lightY : undefined,
+    lightX0: typeof S.lightX0 === "number" ? S.lightX0 : undefined,
+    lightY0: typeof S.lightY0 === "number" ? S.lightY0 : undefined,
+    pointLight: true,
+    // a wide "light source" by default; a narrow value turns it into a spotlight
+    coneDeg: S.params.coneDeg,
+    beamCone: S.params.beamCone,
+    headZ: S.params.headZ / 100,
+    spill: 0.35,
+    softOpacity: Math.min(1, (S.params.relief / 100) * 0.75),
+    subjectMask: S.subject || null,
+    maskFeather: S.params.maskFeather / 100,
+    shadow: S.params.shadow / 100
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * sliders
+ * ------------------------------------------------------------------ */
+
+function buildSliders() {
+  for (var i = 0; i < SLIDERS.length; i++) {
+    var spec = SLIDERS[i];
+    var fine = !!spec.inLight;
+    // resolve the host lazily: boot() builds the sliders before setupUi() binds
+    // the nodes, and a null host used to kill the whole loop silently
+    var host = fine ? dom.lightFine || (dom.lightFine = el("light-fine")) : dom.sliders || (dom.sliders = el("sliders"));
+    if (!host) continue;
+    var row = document.createElement("div");
+    row.className = "row";
+
+    var lbl = document.createElement("span");
+    lbl.className = "lbl";
+    lbl.textContent = spec.label;
+
+    var track = document.createElement("div");
+    track.className = "track";
+    track.setAttribute("tabindex", "0");
+
+    var bar = document.createElement("div");
+    bar.className = "track-bar";
+    var fill = document.createElement("div");
+    fill.className = "fill";
+    var thumb = document.createElement("div");
+    thumb.className = "thumb";
+    track.appendChild(bar);
+    track.appendChild(fill);
+    track.appendChild(thumb);
+
+    if (spec.bipolar) {
+      var mid = document.createElement("div");
+      mid.className = "mid";
+      var mp = ((0 - spec.min) / (spec.max - spec.min)) * 100;
+      mid.style.left = mp + "%";
+      track.appendChild(mid);
+    }
+
+    var val = document.createElement("span");
+    val.className = "val";
+
+    // label | track | value, three real boxes: nothing can overlap the text
+    row.appendChild(lbl);
+    row.appendChild(track);
+    row.appendChild(val);
+    host.appendChild(row);
+
+    var c = { spec: spec, track: track, fill: fill, thumb: thumb, val: val };
+    ctl[spec.key] = c;
+    attachSlider(c);
+  }
+}
+
+function paintSlider(c) {
+  var spec = c.spec;
+  var v = S.params[spec.key];
+  var t = clamp((v - spec.min) / (spec.max - spec.min), 0, 1);
+  var pct = t * 100;
+  if (spec.bipolar) {
+    var z = ((0 - spec.min) / (spec.max - spec.min)) * 100;
+    var a = Math.min(pct, z);
+    var b = Math.max(pct, z);
+    c.fill.style.left = a + "%";
+    c.fill.style.width = (b - a) + "%";
+  } else {
+    c.fill.style.left = "0%";
+    c.fill.style.width = pct + "%";
+  }
+  c.thumb.style.left = pct + "%";
+  c.val.textContent = spec.fmt(v);
+}
+
+function paintAllSliders() {
+  for (var k in ctl) {
+    if (Object.prototype.hasOwnProperty.call(ctl, k)) paintSlider(ctl[k]);
+  }
+}
+
+function attachSlider(c) {
+  var spec = c.spec;
+  var active = false;
+  var geom = null;
+  var startX = 0;
+  var startV = 0;
+
+  function valueAt(x) {
+    if (geom) {
+      var t = clamp((x - geom.left) / geom.width, 0, 1);
+      return spec.min + t * (spec.max - spec.min);
+    }
+    return startV + ((x - startX) / 150) * (spec.max - spec.min);
+  }
+
+  function setFrom(x) {
+    var raw = valueAt(x);
+    if (!isFinite(raw)) return;
+    var v = Math.round(raw / spec.step) * spec.step;
+    v = clamp(v, spec.min, spec.max);
+    if (v === S.params[spec.key]) return;
+    S.params[spec.key] = v;
+    paintSlider(c);
+    onParamChange(spec.key, false);
+  }
+
+  function onMove(e) {
+    if (!active) return;
+    var x = pointerX(e);
+    if (x !== null) setFrom(x);
+  }
+
+  function onUp() {
+    if (!active) return;
+    active = false;
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onUp);
+    onParamChange(spec.key, true);
+  }
+
+  c.track.addEventListener("pointerdown", function (e) {
+    if (active) return;
+    var x0 = pointerX(e);
+    if (x0 === null) return;
+    active = true;
+    startX = x0;
+    startV = S.params[spec.key];
+    geom = measure(c.track);
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
+    setFrom(x0);
+    if (e.preventDefault) e.preventDefault();
+  });
+
+  c.track.addEventListener("keydown", function (e) {
+    var d = 0;
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") d = -spec.step;
+    else if (e.key === "ArrowRight" || e.key === "ArrowUp") d = spec.step;
+    else return;
+    S.params[spec.key] = clamp(S.params[spec.key] + d, spec.min, spec.max);
+    paintSlider(c);
+    onParamChange(spec.key, true);
+    if (e.preventDefault) e.preventDefault();
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * light sphere widget
+ * ------------------------------------------------------------------ */
+
+var sphereGrad;
+var knob;
+var knobHalo;
+
+/**
+ * Turn a point on the preview into a light direction.
+ *
+ * The picture is treated like the face of the light ball: the centre means the
+ * light comes straight at the subject, the edges mean it grazes past it. So the
+ * intuitive gesture — "the light comes from over there in the photo" — works.
+ */
+function lightFromImagePoint(clientX, clientY) {
+  var img = dom.preview;
+  if (!img) return null;
+  var r = img.getBoundingClientRect();
+  if (!r || !r.width || !r.height) return null;
+  var nx = ((clientX - r.left) / r.width - 0.5) * 2;
+  var ny = ((clientY - r.top) / r.height - 0.5) * 2;
+  var d = Math.sqrt(nx * nx + ny * ny);
+  if (d > 1) {
+    nx /= d;
+    ny /= d;
+    d = 1;
+  }
+  var z = Math.sqrt(Math.max(0, 1 - d * d));
+  var az = (Math.atan2(nx, -ny || 0) * 180) / Math.PI; // -0 would give 180°
+  az = ((Math.round(az) % 360) + 360) % 360;
+  var el = clamp(Math.round((Math.asin(z) * 180) / Math.PI), 1, 89);
+  return { az: az, el: el, px: nx, py: ny, rawX: (clientX - r.left) / r.width, rawY: (clientY - r.top) / r.height };
+}
+
+/** Draw the light marker on the preview at the light's projected position. */
+/**
+ * Big-picture mode: hide the cards that are not the picture.
+ *
+ * Done in JS rather than CSS because UXP does not honour a grouped selector
+ * with display:none reliably.
+ */
+function setZoom(on) {
+  S.zoomed = !!on;
+  document.body.className = S.zoomed ? "zoomed" : "";
+  var hide = [".params-card", ".tools-card", ".light-card"];
+  for (var i = 0; i < hide.length; i++) {
+    var node = document.querySelector(hide[i]);
+    if (node) node.style.display = S.zoomed ? "none" : "";
+  }
+  var acts = document.querySelectorAll(".footer .actions");
+  for (var k = 0; k < acts.length; k++) acts[k].style.display = S.zoomed ? "none" : "flex";
+
+  // Give the picture box an explicit height: UXP does not resolve "auto" +
+  // flex growth for an <img> reliably, it collapses to zero.
+  var wrap = document.querySelector(".preview-wrap");
+  if (wrap) {
+    if (S.zoomed) {
+      var panel = document.body.clientHeight || 800;
+      wrap.style.height = Math.max(240, panel - 150) + "px";
+      wrap.style.maxHeight = "none";
+    } else {
+      wrap.style.height = "";
+      wrap.style.maxHeight = "";
+    }
+  }
+
+  if (dom.btnZoom) dom.btnZoom.textContent = S.zoomed ? "退出放大" : "放大";
+  setTimeout(function () {
+    paintLightPin();
+  }, 80);
+}
+
+function paintLightPin() {
+  var img = dom.preview;
+  var wrap = dom.previewWrap;
+  var pin = dom.lightPin;
+  if (!img || !wrap || !pin) return;
+  var ir = img.getBoundingClientRect();
+  var wr = wrap.getBoundingClientRect();
+  if (!ir.width || !ir.height) {
+    pin.style.display = "none";
+    return;
+  }
+  var az = (S.sourceAz * Math.PI) / 180;
+  var el = (S.sourceEl * Math.PI) / 180;
+  var nx = Math.sin(az) * Math.cos(el);
+  var ny = -Math.cos(az) * Math.cos(el);
+  var lx = typeof S.lightX === "number" ? S.lightX : 0.5 + nx * 0.5;
+  var ly = typeof S.lightY === "number" ? S.lightY : 0.5 + ny * 0.5;
+  // the true lamp position (may be outside the frame) …
+  var trueX = ir.left - wr.left + ir.width * lx;
+  var trueY = ir.top - wr.top + ir.height * ly;
+  // … the pin marker is clamped so it stays reachable …
+  var x = Math.min(wr.width - 5, Math.max(5, trueX));
+  var y = Math.min(wr.height - 5, Math.max(5, trueY));
+  pin.style.display = "block";
+  pin.style.left = Math.round(x) + "px";
+  pin.style.top = Math.round(y) + "px";
+  // … but the cone must start where the *shafts* start, or the two disagree
+  paintBeam(trueX, trueY, ir, wr);
+}
+
+/**
+ * Draw the beam cone on the picture, exactly like the generative panel does:
+ * the lamp stays where it was clicked, the cone shows where its head points.
+ */
+/** Where the aim ring is centred: the subject, or the middle of the frame. */
+function aimRingGeom(ir, wr) {
+  var cx = 0.5;
+  var cy = 0.55;
+  if (S.subject && S.subject.data) {
+    var tot = 0;
+    var sx = 0;
+    var sy = 0;
+    var stepX = Math.max(1, Math.floor(S.subject.w / 48));
+    var stepY = Math.max(1, Math.floor(S.subject.h / 48));
+    for (var yy = 0; yy < S.subject.h; yy += stepY) {
+      for (var xx = 0; xx < S.subject.w; xx += stepX) {
+        var v = S.subject.data[yy * S.subject.w + xx];
+        if (v > 0.35) {
+          tot += v;
+          sx += (xx / S.subject.w) * v;
+          sy += (yy / S.subject.h) * v;
+        }
+      }
+    }
+    if (tot > 0.5) {
+      cx = sx / tot;
+      cy = sy / tot;
+    }
+  }
+  var r = 0.34 * Math.min(ir.width, ir.height);
+  void wr;
+  return { cxN: cx, cyN: cy, r: r };
+}
+
+function paintAimRing(ir, wr) {
+  if (!dom.aimRing) dom.aimRing = el("aim-ring");
+  if (!dom.aimDot) dom.aimDot = el("aim-dot");
+  if (!dom.aimRing || !dom.aimDot) return;
+  var g = aimRingGeom(ir, wr);
+  var cx = ir.left - wr.left + g.cxN * ir.width;
+  var cy = ir.top - wr.top + g.cyN * ir.height;
+  dom.aimRing.setAttribute("cx", cx.toFixed(1));
+  dom.aimRing.setAttribute("cy", cy.toFixed(1));
+  dom.aimRing.setAttribute("r", g.r.toFixed(1));
+  // the handle marks where the light *goes* (the lit side), not where it comes
+  // from — otherwise dragging it right lights the left half of the subject
+  var a = ((S.params.az + 180) * Math.PI) / 180;
+  dom.aimDot.setAttribute("cx", (cx + Math.sin(a) * g.r).toFixed(1));
+  dom.aimDot.setAttribute("cy", (cy - Math.cos(a) * g.r).toFixed(1));
+}
+
+function paintBeam(x, y, ir, wr) {
+  paintAimRing(ir, wr);
+  if (!dom.beamShape) dom.beamShape = el("beam-shape");
+  var shape = dom.beamShape;
+  if (!shape) return;
+
+  // The guide is the *same trapezoid* the shafts are drawn in — narrow at the
+  // lamp, widening with 光束张角 — so it can never point somewhere else.
+  var axis = Math.atan2(Math.cos((S.params.az * Math.PI) / 180), -Math.sin((S.params.az * Math.PI) / 180));
+  var coneA = clamp(S.params.beamCone, 5, 150);
+  var geo = RL.shaftTrapezoid({
+    axis: axis,
+    coneDeg: coneA,
+    len: 0.85,
+    near: 0.05 + (coneA / 150) * 0.06
+  });
+  var unit = Math.min(ir.width, ir.height);
+  var lenPx = geo.len * Math.max(ir.width, ir.height);
+  var nearPx = geo.near * unit;
+  var farPx = geo.far * unit;
+  var nx1 = -Math.sin(axis);
+  var ny1 = Math.cos(axis);
+  var p1 = [x + nx1 * nearPx, y + ny1 * nearPx];
+  var p2 = [x - nx1 * nearPx, y - ny1 * nearPx];
+  var p3 = [x + Math.cos(axis) * lenPx - nx1 * farPx, y + Math.sin(axis) * lenPx - ny1 * farPx];
+  var p4 = [x + Math.cos(axis) * lenPx + nx1 * farPx, y + Math.sin(axis) * lenPx + ny1 * farPx];
+  shape.setAttribute(
+    "points",
+    Math.round(p1[0]) + "," + Math.round(p1[1]) + " " +
+      Math.round(p4[0]) + "," + Math.round(p4[1]) + " " +
+      Math.round(p3[0]) + "," + Math.round(p3[1]) + " " +
+      Math.round(p2[0]) + "," + Math.round(p2[1])
+  );
+  var sp = typeof S.params.coneDeg === "number" ? S.params.coneDeg : 50;
+  shape.setAttribute("fill-opacity", (0.14 - sp * 0.0008).toFixed(2));
+}
+
+/**
+ * Describe the current light as a prompt for a generative model.
+ *
+ * The analytic relight cannot invent what the photo does not contain (a
+ * background that was never lit cannot be relit), so the panel can hand the
+ * same instruction to a model instead. The prompt says what to change (light
+ * only) and — more importantly — what must not change.
+ */
+function buildPrompt() {
+  var az = Math.round(S.params.az);
+  var el = Math.round(S.params.el);
+  var dirs = ["from the top", "from the upper right", "from the right", "from the lower right",
+              "from the bottom", "from the lower left", "from the left", "from the upper left"];
+  var dir = dirs[Math.round(az / 45) % 8];
+  var temp = Math.round(S.params.temp);
+  var tone = temp < 4500 ? "warm tungsten" : temp > 6500 ? "cool daylight" : "neutral daylight";
+  var strength = Math.round(S.params.intensity);
+  var amb = Math.round(S.params.ambient);
+  var mats = S.params.material > 0 ? materialSummary() : "";
+
+  // Firefly / most image models follow English far better than Chinese, and a
+  // prompt that describes the *result* works better than one that gives orders.
+  var lines = [];
+  lines.push(
+    "Relight this photo: the same scene and the same person, lit by a single key light " + dir +
+    ", elevation about " + el + " degrees, " + tone + " at about " + temp + "K, key intensity " +
+    strength + " percent, soft fill light in the shadows, natural falloff across the face and body."
+  );
+  if (mats) {
+    lines.push(
+      "Keep the material response: skin with soft subsurface scattering, hair with highlights running along the strands, " +
+      "fabric with a matte sheen instead of a hard hot spot."
+    );
+  }
+  lines.push(
+    "Keep everything else exactly as it is: same identity and expression, same pose, same clothing, same background and depth of field, " +
+    "same grain and texture detail (hair strands, pores, fabric weave)."
+  );
+  lines.push("Do not add or remove objects. Do not change the framing, the crop or the colour of the subject. Lighting only.");
+  return lines.join(" ");
+}
+
+/**
+ * Hand the prompt to the user.
+ *
+ * UXP in this Photoshop build has no clipboard module, so the prompt is written
+ * to a text file in the plugin's data folder and opened in the default editor —
+ * from there it is one Cmd+A / Cmd+C away.
+ */
+async function copyPrompt() {
+  var text = buildPrompt();
+
+  // UXP cannot open .txt via shell.openPath (it rejects the extension) and has
+  // no clipboard module, so the prompt is shown in the panel instead: one click
+  // selects it, then Cmd+C copies it.
+  var box = dom.promptBox;
+  if (box) {
+    box.value = text;
+    box.style.display = "block";
+    try {
+      box.focus();
+      if (box.setSelectionRange) box.setSelectionRange(0, text.length);
+      else if (box.select) box.select();
+    } catch (e) {
+      /* selection is a convenience */
+    }
+    setStatus("提示词已生成并全选（" + text.length + " 字），按 ⌘C / Ctrl+C 复制", "ok");
+  } else {
+    setStatus("提示词已生成（" + text.length + " 字）", "ok");
+  }
+
+  // also keep a copy on disk for reference
+  try {
+    var d = await fsLocal.getDataFolder();
+    var f = await d.createFile("relight-prompt.txt", { overwrite: true });
+    await f.write(text);
+  } catch (e2) {
+    /* the on-screen copy is what matters */
+  }
+}
+
+/** Keep the "fixed source light" line in sync with the state. */
+function paintSourceLine() {
+  if (!dom.roSrc) return;
+  dom.roSrc.textContent =
+    "原光固定为 " + Math.round(S.sourceAz) + "° / " + Math.round(S.sourceEl) + "° · 点图片可重新指定";
+}
+
+function paintDial() {
+  // the dial widget is gone: aiming happens on the picture now. Only the
+  // read-out line below it survives.
+  if (!dom.roSrc) dom.roSrc = el("ro-src");
+  if (!dom.dial) {
+    if (dom.roSrc) {
+      var azTxt = Math.round(S.params.az);
+      dom.roSrc.textContent =
+        "灯头朝 " + (azTxt + 180) % 360 + "°（光从 " + azTxt + "° 来）· 仰角 " +
+        Math.round(S.params.el) + "° · " + Math.round(S.params.temp) + "K · " +
+        Math.round(S.params.intensity) + "%";
+    }
+    return;
+  }
+  var az = S.params.az;
+  var rad = (az * Math.PI) / 180;
+  var elv = (clamp(S.params.el, 0, 90) * Math.PI) / 180;
+  var dist = Math.cos(elv) * 47; // centre = straight down, ring = grazing
+  var rx = 61 + Math.sin(rad) * dist;
+  var ry = 61 - Math.cos(rad) * dist;
+  if (dom.dialKnob) {
+    dom.dialKnob.style.left = rx + "px";
+    dom.dialKnob.style.top = ry + "px";
+  }
+  var s0 = ((S.sourceAz === null ? az : S.sourceAz));
+  var r0 = (s0 * Math.PI) / 180;
+  if (dom.dialSrc) {
+    dom.dialSrc.style.left = 61 + Math.sin(r0) * 47 + "px";
+    dom.dialSrc.style.top = 61 - Math.cos(r0) * 47 + "px";
+  }
+  if (dom.roSrc) {
+    dom.roSrc.textContent =
+      "光从 " + Math.round(az) + "° 来（仰角 " + Math.round(S.params.el) + "°）· 灯头朝 " +
+      (Math.round(az) + 180) % 360 + "° · " + Math.round(S.params.temp) + "K · " +
+      Math.round(S.params.intensity) + "%";
+  }
+}
+
+function paintDirPad() {
+  paintDial();
+}
+
+function paintSphere() {
+  if (!dom.lightSvg) {
+    paintDirPad();
+    return;
+  }
+
+  // matches the linear pad mapping used while dragging
+  var fx = (S.params.az % 360) / 360;
+  var fy = 1 - clamp(S.params.el, 0, 90) / 90;
+  if (sphereGrad) {
+    sphereGrad.setAttribute("cx", (10 + fx * 80).toFixed(1) + "%");
+    sphereGrad.setAttribute("cy", (10 + fy * 80).toFixed(1) + "%");
+  }
+  var px = 8 + fx * 120;
+  var py = 8 + fy * 120;
+  if (knob) {
+    knob.setAttribute("cx", px.toFixed(1));
+    knob.setAttribute("cy", py.toFixed(1));
+  }
+  if (knobHalo) {
+    knobHalo.setAttribute("cx", px.toFixed(1));
+    knobHalo.setAttribute("cy", py.toFixed(1));
+  }
+  // the fixed source direction and the turn between it and the new light
+  var f0x = ((S.sourceAz % 360) + 360) % 360 / 360;
+  var f0y = 1 - clamp(S.sourceEl, 0, 90) / 90;
+  var s0x = 8 + f0x * 120;
+  var s0y = 8 + f0y * 120;
+  if (dom.srcDot) {
+    dom.srcDot.setAttribute("cx", s0x.toFixed(1));
+    dom.srcDot.setAttribute("cy", s0y.toFixed(1));
+  }
+  if (dom.turnArc && false) {
+    var r = 46;
+    var a0 = Math.atan2(s0y - 68, s0x - 68);
+    var a1 = Math.atan2(py - 68, px - 68);
+    var da = a1 - a0;
+    while (da > Math.PI) da -= 2 * Math.PI;
+    while (da < -Math.PI) da += 2 * Math.PI;
+    if (Math.abs(da) > 0.05) {
+      var ax = 68 + Math.cos(a0) * r;
+      var ay = 68 + Math.sin(a0) * r;
+      var bx = 68 + Math.cos(a0 + da) * r;
+      var by = 68 + Math.sin(a0 + da) * r;
+      dom.turnArc.setAttribute(
+        "d",
+        "M" + ax.toFixed(1) + " " + ay.toFixed(1) + " A" + r + " " + r + " 0 " + (Math.abs(da) > Math.PI ? 1 : 0) + " " + (da > 0 ? 1 : 0) + " " + bx.toFixed(1) + " " + by.toFixed(1)
+      );
+    } else {
+      dom.turnArc.setAttribute("d", "");
+    }
+  }
+  if (dom.roAz) dom.roAz.textContent = Math.round(S.params.az) + "°";
+  if (dom.roEl) dom.roEl.textContent = Math.round(S.params.el) + "°";
+  paintSourceLine();
+  paintLightPin();
+}
+
+function attachSphere() {
+  var node = dom.lightSvg;
+  if (!node) return;
+  var active = false;
+
+  /**
+   * Point the light at a spot on the ball.
+   *
+   * Absolute, not relative: the knob is drawn on a 46-unit radius inside the
+   * 136-unit viewBox, so mapping the pointer onto that disc makes the ball
+   * follow the cursor exactly instead of drifting away from it.
+   */
+  function setFromPoint(e) {
+    var px = pointerX(e);
+    var py = pointerY(e);
+    if (px === null || py === null) return;
+    var r = node.getBoundingClientRect();
+    if (!r || !r.width) return;
+    // Linear pad instead of a ball: x = azimuth (0..360, wraps), y = elevation
+    // (bottom 0° → top 90°). The old sphere collapsed everything near the
+    // centre into "straight up", which made the control feel unpredictable.
+    var fx = clamp((px - r.left) / r.width, 0, 0.9999);
+    var fy = clamp((py - r.top) / r.height, 0, 1);
+    var az = Math.round(fx * 360) % 360;
+    var el = clamp(Math.round((1 - fy) * 90), 1, 89);
+    if (az !== S.params.az || el !== S.params.el) {
+      S.params.az = az;
+      S.params.el = el;
+      paintSlider(ctl.az);
+      paintSlider(ctl.el);
+      paintSphere();
+      onParamChange("az", false);
+    }
+  }
+
+  function onMove(e) {
+    if (active) setFromPoint(e);
+  }
+
+  function onUp() {
+    if (!active) return;
+    active = false;
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onUp);
+    onParamChange("az", true);
+  }
+
+  node.addEventListener("pointerdown", function (e) {
+    if (active) return;
+    if (pointerX(e) === null || pointerY(e) === null) return;
+    active = true;
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
+    setFromPoint(e);
+    if (e.preventDefault) e.preventDefault();
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * materials
+ * ------------------------------------------------------------------ */
+
+/** Classify the current picture once, at a small resolution, and cache it. */
+function materialMaps() {
+  if (!S.src) return null;
+  var key = S.docKey + ":" + S.src.w + "x" + S.src.h;
+  if (S.mat && S.matKey === key) return S.mat;
+  var tw = MAT_SMALL;
+  var th = Math.max(8, Math.round((S.src.h / S.src.w) * MAT_SMALL));
+  var small = RL.downscaleRGB(S.src.data, S.src.w, S.src.h, S.src.comps, tw, th);
+  S.mat = RL.classifyMaterials(small, tw, th, 3);
+  S.matKey = key;
+  return S.mat;
+}
+
+/** Material weights for a given light-map size and strength (0..1). */
+function effectiveMaterials(w, h, strength) {
+  var base = materialMaps();
+  if (!base) return null;
+  var weights = [];
+  var k;
+  for (k = 0; k < base.weights.length; k++) {
+    var wgt = RL.resampleWeights(base.weights[k], base.w, base.h, w, h);
+    for (var i = 0; i < wgt.length; i++) wgt[i] *= strength;
+    weights.push(wgt);
+  }
+  // fade toward the neutral "other" material instead of just lowering contrast
+  var other = weights[4];
+  var rest = 1 - strength;
+  for (var j = 0; j < other.length; j++) other[j] += rest;
+  if (strength < 1) {
+    for (var q = 0; q < 4; q++) {
+      var arr = weights[q];
+      for (var m = 0; m < arr.length; m++) arr[m] *= 1;
+    }
+  }
+  return {
+    names: base.names,
+    weights: weights,
+    tensor: strength > 0.15
+      ? {
+          theta: RL.resampleWeights(base.tensor.theta, base.w, base.h, w, h),
+          coh: RL.resampleWeights(base.tensor.coh, base.w, base.h, w, h),
+          w: w,
+          h: h
+        }
+      : null
+  };
+}
+
+function materialSummary() {
+  var base = materialMaps();
+  if (!base) return "";
+  var parts = [];
+  for (var k = 0; k < base.names.length - 1; k++) {
+    if (base.stats[k] >= 4) parts.push(base.names[k] + " " + Math.round(base.stats[k]) + "%");
+  }
+  return parts.join(" · ");
+}
+
+/* ------------------------------------------------------------------ *
+ * depth
+ * ------------------------------------------------------------------ */
+
+function grayFromPixels(data, w, h, comps) {
+  var out = new Uint8Array(w * h);
+  for (var i = 0; i < w * h; i++) {
+    var p = i * comps;
+    out[i] = (data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114) | 0;
+  }
+  return out;
+}
+
+function resampleGray(src, sw, sh, dw, dh) {
+  if (sw === dw && sh === dh) return src;
+  var out = new Uint8Array(dw * dh);
+  for (var y = 0; y < dh; y++) {
+    var sy = Math.min(sh - 1, ((y + 0.5) * sh / dh) | 0);
+    for (var x = 0; x < dw; x++) {
+      var sx = Math.min(sw - 1, ((x + 0.5) * sw / dw) | 0);
+      out[y * dw + x] = src[sy * sw + sx];
+    }
+  }
+  return out;
+}
+
+/** Blur radius for the depth map, proportional to the map size. */
+function depthSmooth(w, h) {
+  var r = Math.round(0.02 * Math.min(w, h) * (S.params.structure / 100) * 2);
+  return Math.max(1, Math.min(40, r));
+}
+
+function depthFieldAt(depth, w, h, strengthMul) {
+  return RL.depthToNormals(depth, w, h, {
+    smooth: depthSmooth(w, h),
+    strength: S.depthScale * (strengthMul === undefined ? 1 : strengthMul)
+  });
+}
+
+/** Solve the source light + the depth relief scale straight from the picture. */
+/** How well a depth polarity explains the picture's own shading (-1..1). */
+function depthFit(data, dw, dh, shadingGrid) {
+  var probe = depthFieldAt(data, dw, dh, 1);
+  var sol = RL.solveLightFromNormals(probe, shadingGrid);
+  if (!sol) return { score: -2, sol: null };
+  // the first pass only tells us how strong the relief has to be; score the
+  // fit with that relief applied, otherwise flat depth reads as "no shape"
+  var sc = sol.scale > 0.05 ? sol.scale : 1;
+  probe = depthFieldAt(data, dw, dh, sc);
+  sol.scale = sc;
+  var prep = RL.prepare(
+    { az: sol.az, el: sol.el, az0: 0, el0: 0, intensity: 1, ambient: 0, structure: 50, relief: 100, specular: 0 },
+    dw,
+    dh
+  );
+  var L = prep.L;
+  var sx = probe.sx;
+  var sy = probe.sy;
+  var n = dw * dh;
+  var sumA = 0;
+  var sumB = 0;
+  var cnt = 0;
+  for (var i = 0; i < n; i++) {
+    var inv = 1 / Math.sqrt(sx[i] * sx[i] + sy[i] * sy[i] + 1);
+    var d = (sx[i] * L[0] + sy[i] * L[1] + L[2]) * inv;
+    if (d < 0) d = 0;
+    sumA += d;
+    sumB += shadingGrid[i];
+    cnt++;
+  }
+  var ma = sumA / cnt;
+  var mb = sumB / cnt;
+  var sa = 0;
+  var sb = 0;
+  var sab = 0;
+  for (i = 0; i < n; i++) {
+    var inv2 = 1 / Math.sqrt(sx[i] * sx[i] + sy[i] * sy[i] + 1);
+    var dd = (sx[i] * L[0] + sy[i] * L[1] + L[2]) * inv2;
+    if (dd < 0) dd = 0;
+    var da = dd - ma;
+    var db = shadingGrid[i] - mb;
+    sa += da * da;
+    sb += db * db;
+    sab += da * db;
+  }
+  var score = sa > 1e-9 && sb > 1e-9 ? sab / Math.sqrt(sa * sb) : -2;
+  return { score: score, sol: sol };
+}
+
+/** Solve the source light from an explicit normal map (no scale to solve). */
+function calibrateFromNormals() {
+  S.depthSolved = false;
+  if (!S.normals || !S.src) return;
+  var f = S.normals;
+  var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
+  var sh = RL.shadingFromLuminance(lum, S.src.w, S.src.h);
+  if (sh.flat) return;
+  var sGray = new Uint8Array(S.src.w * S.src.h);
+  for (var i = 0; i < sGray.length; i++) sGray[i] = Math.max(0, Math.min(255, Math.round(sh.s[i] * 255)));
+  var grid = resampleGray(sGray, S.src.w, S.src.h, f.w, f.h);
+  var shadingGrid = new Float32Array(f.w * f.h);
+  for (i = 0; i < shadingGrid.length; i++) shadingGrid[i] = grid[i] / 255;
+  var sol = RL.solveLightFromNormals(f, shadingGrid);
+  if (!sol) return;
+  S.sourceAz = sol.az;
+  S.sourceEl = sol.el;
+  S.params.az = sol.az;
+  S.params.el = sol.el;
+  S.depthSolved = true;
+  paintSlider(ctl.az);
+  paintSlider(ctl.el);
+  paintSphere();
+}
+
+function calibrateDepth() {
+  S.depthSolved = false;
+  S.depthScale = 1;
+  if (!S.depth || !S.src) return;
+  var dw = S.depth.w;
+  var dh = S.depth.h;
+  var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
+  var sh = RL.shadingFromLuminance(lum, S.src.w, S.src.h);
+  if (sh.flat) return;
+  // shading must be on the depth grid
+  var sGray = new Uint8Array(S.src.w * S.src.h);
+  for (var i = 0; i < sGray.length; i++) sGray[i] = Math.max(0, Math.min(255, Math.round(sh.s[i] * 255)));
+  var onDepthGrid = resampleGray(sGray, S.src.w, S.src.h, dw, dh);
+  var shadingGrid = new Float32Array(dw * dh);
+  for (i = 0; i < shadingGrid.length; i++) shadingGrid[i] = onDepthGrid[i] / 255;
+
+  // Try both polarities and keep the one that explains the picture better:
+  // "white = near" and "white = far" are both common outputs from the filter.
+  var plain = depthFit(S.depthRaw, dw, dh, shadingGrid);
+  var inv = new Uint8Array(S.depthRaw.length);
+  for (i = 0; i < inv.length; i++) inv[i] = 255 - S.depthRaw[i];
+  var flipped = depthFit(inv, dw, dh, shadingGrid);
+
+  var useInvert = flipped.score > plain.score + 0.02;
+  S.depthInvert = useInvert;
+  S.depth = { w: dw, h: dh, data: useInvert ? inv : S.depthRaw };
+  var best = useInvert ? flipped : plain;
+  if (!best.sol) return;
+
+  S.sourceAz = best.sol.az;
+  S.sourceEl = best.sol.el;
+  S.params.az = best.sol.az;
+  S.params.el = best.sol.el;
+  S.depthScale = best.sol.scale > 0.05 ? best.sol.scale : 1;
+  S.depthSolved = true;
+  S.depthFitScore = best.score;
+  paintSlider(ctl.az);
+  paintSlider(ctl.el);
+  paintSphere();
+}
+
+function sleepMs(ms) {
+  return new Promise(function (r) {
+    setTimeout(r, ms);
+  });
+}
+
+async function computeNormalsWithComfy() {
+  var d = activeDoc();
+  if (!d) {
+    setStatus("请先打开一个文档", "err");
+    return;
+  }
+  var sourceId = d.id;
+  var sourceName = d.name;
+  S.suppressWatch = true;
+  S.busy = true;
+  var t0 = Date.now();
+  try {
+    setStatus("① 导出图片给 ComfyUI…");
+    var size = docSize(d);
+    // 1024 produced a visibly soft normal map once stretched back to a camera
+    // file; 2048 keeps ridges and hair readable at a bearable inference cost
+    var maxSide = S.comfyExport || COMFY_EXPORT_MAX;
+    var sc = Math.min(1, maxSide / Math.max(size.w, size.h));
+    var ew = Math.max(16, Math.round(size.w * sc));
+    var eh = Math.max(16, Math.round(size.h * sc));
+    var shot = await core.executeAsModal(
+      async function () {
+        var px = await imaging.getPixels({ documentID: d.id, targetSize: { width: ew, height: eh }, componentSize: 8, colorSpace: "RGB" });
+        var idata = px.imageData;
+        var bytes = await imageBytes(idata);
+        return { w: idata.width, h: idata.height, comps: idata.components || 3, data: bytes };
+      },
+      { commandName: "Relight 导出" }
+    );
+    var rgb = new Uint8Array(shot.w * shot.h * 3);
+    for (var i = 0; i < shot.w * shot.h; i++) {
+      rgb[i * 3] = shot.data[i * shot.comps];
+      rgb[i * 3 + 1] = shot.data[i * shot.comps + 1];
+      rgb[i * 3 + 2] = shot.data[i * shot.comps + 2];
+    }
+    var png = PNG.encode(shot.w, shot.h, rgb, false);
+
+    // A workflow exported from ComfyUI (Workflow → Export (API)) wins over the
+    // built-in templates: whatever model pack the user has installed, the panel
+    // runs *their* graph. Put it in the plugin data folder as comfy-workflow.json
+    var custom = null;
+    try {
+      var folderC = await fsLocal.getDataFolder();
+      var entryC = await folderC.getEntry("comfy-workflow.json");
+      var textC = await entryC.read();
+      var parsed = JSON.parse(textC);
+      custom = parsed && parsed.prompt ? parsed.prompt : parsed;
+    } catch (eCustom) {
+      custom = null;
+    }
+    S.comfyCustom = !!custom;
+
+    setStatus("② 检查 ComfyUI 装了什么…");
+    var oi = null;
+    try {
+      oi = await Comfy.objectInfo(S.comfyUrl);
+    } catch (eOi) {
+      throw new Error("连不上 " + S.comfyUrl + "（ComfyUI 没启动？）");
+    }
+    var backend = custom ? "custom" : Comfy.detectBackend(oi);
+    S.comfyBackend = backend;
+    if (!backend) {
+      throw new Error(
+        "没找到法线后端：可以把 ComfyUI 里的工作流「导出(API)」存成 comfy-workflow.json 放进插件数据目录"
+      );
+    }
+    if (backend === "da3") {
+      throw new Error("DA3 只能出深度图；法线请用 Marigold(预测=normals) 或 DSINE");
+    }
+
+    setStatus("③ 上传到 " + S.comfyUrl + " …");
+    var name = await Comfy.uploadImage(S.comfyUrl, png, "relight_input.png");
+    var wf = custom || S.comfyWorkflow || Comfy.buildWorkflow(backend, name, oi);
+    var wfText = JSON.stringify(wf).replace(/__IMAGE__/g, name);
+    wf = JSON.parse(wfText);
+    if (!S.comfyWorkflow) {
+      var loadKey = Object.keys(wf).find(function (k) {
+        return wf[k].class_type === "LoadImage";
+      });
+      if (loadKey) wf[loadKey].inputs.image = name;
+    }
+    if (backend === "moge") {
+      var mk = Object.keys(wf).find(function (k) {
+        return wf[k].class_type === "LoadMoGeModel";
+      });
+      if (mk && !wf[mk].inputs.model_name) {
+        throw new Error("MoGe 权重没下载：把 moge-2-vitl-normal.pt 放进 ComfyUI/models/geometry_estimation/");
+      }
+    }
+
+    setStatus("④ 排队计算法线（" + backend + "）…");
+    var promptId = await Comfy.queuePrompt(S.comfyUrl, wf);
+    setStatus("⑤ 等待 ComfyUI 出图（" + promptId.slice(0, 8) + "）…");
+    var image = await Comfy.waitForPrompt(S.comfyUrl, promptId, undefined, { timeoutMs: 300000, intervalMs: 1000 });
+    var outBytes = await Comfy.fetchImage(S.comfyUrl, image);
+    if (!outBytes || outBytes.length < 200) throw new Error("取回的法线图是空的，检查工作流是否接到了 SaveImage");
+
+    setStatus("⑥ 把法线图放回 Photoshop…");
+    var folder = await fsLocal.getDataFolder();
+    var file = await folder.createFile("comfy_normals.png", { overwrite: true });
+    await file.write(outBytes);
+
+    var layersBeforeImport = 0;
+    try {
+      layersBeforeImport = d.layers.length;
+    } catch (eLB) {
+      layersBeforeImport = 0;
+    }
+
+    // The PNG never touches the clipboard, a second document or a place
+    // session: it is read through the Imaging API and written straight into a
+    // fresh layer of the picture. Clipboard/duplicate/placeEvent all proved
+    // unreliable here (unknown-command alerts, wedged modal scopes).
+    await core.executeAsModal(
+      async function () {
+        var target = app.documents.find(function (x) {
+          return x.id === d.id;
+        }) || d;
+        var tmp = null;
+        var read = null;
+        try {
+          tmp = await app.open(file);
+          var px = await imaging.getPixels({
+            documentID: tmp.id,
+            targetSize: { width: target.width, height: target.height },
+            componentSize: 8,
+            colorSpace: "RGB"
+          });
+          var idata = px.imageData;
+          read = {
+            w: idata.width,
+            h: idata.height,
+            comps: idata.components || 3,
+            bytes: await imageBytes(idata)
+          };
+        } finally {
+          try {
+            if (tmp && tmp.closeWithoutSaving) tmp.closeWithoutSaving();
+          } catch (eClose) {
+            /* keep going */
+          }
+        }
+        app.activeDocument = target;
+        if (!read || !read.bytes || !read.bytes.length) throw new Error("法线图读取失败");
+
+        await action.batchPlay(
+          [{ _obj: "make", _target: [{ _ref: "layer" }], using: { _obj: "layer", name: "Relight 法线" }, _options: { dialogOptions: "dontDisplay" } }],
+          {}
+        );
+        var lay = app.activeDocument.activeLayers && app.activeDocument.activeLayers[0];
+        if (!lay) throw new Error("无法新建法线图层");
+        var imgData = await imaging.createImageDataFromBuffer(read.bytes, {
+          width: read.w,
+          height: read.h,
+          components: read.comps,
+          componentSize: 8,
+          colorSpace: "RGB",
+          chunky: true
+        });
+        await imaging.putPixels({ documentID: target.id, layerID: lay.id, imageData: imgData, replace: true });
+      },
+      { commandName: "Relight 写入法线图层" }
+    );
+
+    var landed = false;
+    try {
+      landed = app.activeDocument.layers.length > layersBeforeImport;
+    } catch (eLanded) {
+      landed = false;
+    }
+    if (!landed) {
+      // automated transfer failed on this Photoshop build: save the file, show
+      // it in Finder, and adopt whatever layer the user drops in
+      S.awaitingNormalLayer = true;
+      S.normalFile = file.nativePath;
+      try {
+        var shell = require("uxp").shell;
+        if (shell && shell.openPath) await shell.openPath(folder.nativePath);
+      } catch (eShell) {
+        /* finding the folder is a convenience */
+      }
+      setStatus(
+        "法线图已保存：" + file.name + "（已打开所在文件夹）。把它拖进画面，插件会自动接住并当成法线",
+        "ok"
+      );
+      return;
+    }
+    await loadDepthFromLayer();
+    await sleepMs(200);
+    // the PNG has done its job once the layer exists
+    if (S.normals || S.depth) await cleanTempFiles({ keepNormal: false });
+    var gotNormals = !!S.normals;
+    var outInfo = S.src ? S.src.w + "×" + S.src.h : "";
+    setStatus(
+      (gotNormals ? "法线图" : "深度图") + "已自动生成并应用 · 用时 " +
+        Math.round((Date.now() - t0) / 1000) + " 秒 · 后端 " + (S.comfyBackend || "?") +
+        (gotNormals ? "" : "（工作流输出的是深度，照样能用）") +
+        " · 法线 " + ew + "×" + eh + " → 光场按全分辨率 " + outInfo + " 应用",
+      "ok"
+    );
+  } catch (e) {
+    setStatus("ComfyUI 失败：" + errText(e) + "（确认 8188 已启动、工作流节点已安装）", "err");
+  } finally {
+    // hand control back to the picture, whatever happened above
+    S.busy = false;
+    S.suppressWatch = false;
+    try {
+      var back = app.documents.find(function (x) {
+        return x.id === sourceId;
+      });
+      if (back) app.activeDocument = back;
+      S.docKey = "";
+      await refreshSource(true);
+    } catch (eBack) {
+      /* ignore */
+    }
+  }
+}
+
+async function oneClickPortrait() {
+  if (!S.src) {
+    setStatus("先打开一张照片", "err");
+    return;
+  }
+  var done = [];
+  var noMask = false;
+  if (!S.subject) {
+    await useSelectionAsSubject();
+    if (S.subject) {
+      done.push("主体蒙版 " + Math.round((S.subject.coverage || 0) * 100) + "%");
+    } else {
+      // no selection and no layer mask: keep going without one, but say so —
+      // the whole picture will be relit and there will be no cast shadow
+      noMask = true;
+      done.push("无主体蒙版（整幅打光）");
+    }
+  } else {
+    done.push("主体蒙版（已有）");
+  }
+
+  // normals are only usable if the layer they came from still exists: deleting
+  // that layer used to leave a stale field in memory and 一键打光 said "已有"
+  var normalsLayerAlive = true;
+  if (S.depthLayerId) {
+    normalsLayerAlive = false;
+    try {
+      var dNow = activeDoc();
+      var lNow = (dNow && dNow.layers) || [];
+      for (var li2 = 0; li2 < lNow.length; li2++) {
+        if (lNow[li2] && lNow[li2].id === S.depthLayerId) {
+          normalsLayerAlive = true;
+          break;
+        }
+      }
+    } catch (eAlive) {
+      normalsLayerAlive = true;
+    }
+  }
+  var normalsUsable = !!(S.normals && !S.normals.flat && normalsLayerAlive);
+  if (S.normals && !normalsLayerAlive) {
+    traceMark("normals layer gone → recompute");
+    S.normals = null;
+    S.depthLayerId = 0;
+  }
+  if (!normalsUsable && !S.depth) {
+    S.normals = null;
+    setStatus("② 没有法线，正在调用 ComfyUI（可能要 1–3 分钟）…");
+    await computeNormalsWithComfy();
+    if (!S.normals && !S.depth) return; // the failure message is already shown
+    done.push(S.normals ? "法线（ComfyUI）" : "深度（ComfyUI）");
+  } else {
+    done.push(S.normals ? "法线（已有）" : "深度（已有）");
+  }
+
+  if (S.normals && !S.subjectNormals) {
+    toggleSubjectNormals();
+    done.push("法线只算主体");
+  }
+  if (Math.round(S.params.shadow) === 0) {
+    S.params.shadow = 55;
+    if (ctl.shadow) paintSlider(ctl.shadow);
+    done.push(noMask ? "投影已预设 55%（无蒙版时不生效）" : "投影 55%（随光位渐显）");
+  }
+  if (S.params.ambient > 45) {
+    S.params.ambient = 35;
+    if (ctl.ambient) paintSlider(ctl.ambient);
+    done.push("环境光回到 35%");
+  }
+  // start from the picture as it is: the dial then moves away from the original
+  S.sourceAz = S.params.az;
+  S.sourceEl = S.params.el;
+  paintSphere();
+  renderPreview();
+  setStatus("一键完成：" + done.join(" → ") + "。现在拖方向盘/改色温，直到满意再点「应用」", "ok");
+}
+
+function toggleSubjectNormals() {
+  if (!S.normals) {
+    setStatus("先载入或算一张法线图，再点这里", "err");
+    return;
+  }
+  if (!S.subject) {
+    setStatus("先用「选择 → 主体」和「用当前选区」拿到主体蒙版", "err");
+    return;
+  }
+  S.subjectNormals = !S.subjectNormals;
+  if (dom.btnSubNorm) dom.btnSubNorm.className = "btn small" + (S.subjectNormals ? " on" : "");
+  applySubjectNormals();
+  renderPreview();
+  setStatus(
+    S.subjectNormals
+      ? "法线已裁剪到主体：背景保持原样，只有主体被重新打光"
+      : "法线恢复为全图（背景也会被光影响）",
+    "ok"
+  );
+}
+
+function applySubjectNormals() {
+  if (!S.normals) return;
+  if (!S.normalsRaw) {
+    S.normalsRaw = { sx: S.normals.sx.slice(0), sy: S.normals.sy.slice(0), w: S.normals.w, h: S.normals.h };
+  }
+  var raw = S.normalsRaw;
+  var m = S.subject;
+  if (!S.subjectNormals || !m) {
+    S.normals = { sx: raw.sx.slice(0), sy: raw.sy.slice(0), w: raw.w, h: raw.h, flat: false, fromNormals: true };
+    return;
+  }
+  var w = raw.w;
+  var h = raw.h;
+  var sx = raw.sx.slice(0);
+  var sy = raw.sy.slice(0);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      var gx = Math.min(m.w - 1, Math.max(0, Math.round((x / w) * (m.w - 1))));
+      var gy = Math.min(m.h - 1, Math.max(0, Math.round((y / h) * (m.h - 1))));
+      var v = m.data[gy * m.w + gx];
+      if (v < 0.5) {
+        var i = y * w + x;
+        sx[i] = 0;
+        sy[i] = 0;
+      }
+    }
+  }
+  S.normals = { sx: sx, sy: sy, w: w, h: h, flat: false, fromNormals: true };
+}
+
+function toggleNormalY() {
+  S.flipNormalY = !S.flipNormalY;
+  if (S.normals) {
+    for (var i = 0; i < S.normals.sy.length; i++) S.normals.sy[i] = -S.normals.sy[i];
+    renderPreview();
+  }
+  setStatus(
+    "法线 Y 轴：" + (S.flipNormalY ? "已翻转（G 通道取反）" : "标准（+Y 向下）") +
+      (S.normals ? "" : " · 下次载入法线时生效"),
+    "ok"
+  );
+}
+
+/**
+ * Read the subject mask.
+ *
+ * `imaging.getSelection` returns an all-white buffer on this Photoshop build
+ * (verified with four call shapes, and with a selection that ExtendScript
+ * confirmed at 200,400..600,1200), and filling a temporary layer hit the same
+ * wall. `imaging.getLayerMask`, however, returns the exact mask — so the panel
+ * reads the *layer mask* the user already made from their selection.
+ */
+async function readSelectionMask() {
+  var d = activeDoc();
+  if (!d || !imaging.getLayerMask) return null;
+  var MAX = 1024;
+  var size = docSize(d);
+  var sc = Math.min(1, MAX / Math.max(size.w, size.h));
+  var tw = Math.max(16, Math.round(size.w * sc));
+  var th = Math.max(16, Math.round(size.h * sc));
+  var layer = d.activeLayers && d.activeLayers[0];
+  if (!layer) return null;
+
+  var got = await core.executeAsModal(
+    async function () {
+      try {
+        var res = await imaging.getLayerMask({ documentID: d.id, layerID: layer.id, targetSize: { width: tw, height: th } });
+        if (!res || !res.imageData) return null;
+        var idata = res.imageData;
+        var comps = idata.components || 1;
+        var bytes = await imageBytes(idata);
+        var w = idata.width;
+        var h = idata.height;
+        var n = w * h;
+        var out = new Float32Array(n);
+        var covered = 0;
+        for (var i = 0; i < n; i++) {
+          var v = bytes[i * comps] / 255;
+          out[i] = v;
+          if (v > 0.5) covered++;
+        }
+        return { w: w, h: h, data: out, coverage: covered / n, fromLayerMask: true };
+      } catch (e) {
+        return null;
+      }
+    },
+    { commandName: "Relight 读取图层蒙版" }
+  );
+  return got;
+}
+
+async function useSelectionAsSubject() {
+  try {
+    var mask = await readSelectionMask();
+    if (!mask) {
+      setStatus("没读到主体蒙版。这个 PS 版本的「选区读取」接口有 bug，请：选择→主体，然后点图层面板底部的「添加图层蒙版」，再点这里", "err");
+      return;
+    }
+    if (mask.coverage > 0.99) {
+      setStatus("当前没有选区（整幅都被选中）；先自己套索/主体/快速选择，或给图层加个蒙版", "err");
+      return;
+    }
+    if (mask.coverage < 0.01) {
+      setStatus("蒙版是全黑的（没有可用区域）", "err");
+      return;
+    }
+    S.subject = mask;
+    if (S.params.subjectOnly < 50) S.params.subjectOnly = 100;
+    paintSlider(ctl.subjectOnly);
+    if (S.subjectNormals) applySubjectNormals();
+    updateSelInfo();
+    schedulePreview(0);
+    setStatus(
+      (mask.fromLayerMask ? "已用图层蒙版" : "已用选区") +
+        "作主体蒙版（覆盖 " + Math.round(mask.coverage * 100) + "% 画面），只在该区域打光",
+      "ok"
+    );
+  } catch (e) {
+    if (S.subject) {
+      setStatus("读取选区失败：" + errText(e) + "；继续沿用上一次的主体蒙版（覆盖 " + Math.round((S.subject.coverage || 0) * 100) + "%）", "err");
+    } else {
+      setStatus("读取选区失败：" + errText(e), "err");
+    }
+  }
+}
+
+/** Ask Photoshop to select the subject, then use that selection. */
+/**
+ * Ask the user to run Photoshop's own subject selection.
+ *
+ * The scripted equivalent (`autoCutout`) proved unreliable — on a plain
+ * single-layer document it can wedge Photoshop, so the panel does not call it.
+ * The menu command is one click and exactly the same algorithm.
+ */
+function selectSubjectThenUse() {
+  setStatus("按 选择 → 主体（快捷键可在菜单里看），选好后点「用当前选区」", "ok");
+}
+
+async function loadDepthFromLayer(targetLayer) {
+  var d = activeDoc();
+  if (!d) {
+    setStatus("请先打开一个文档", "err");
+    return;
+  }
+  if (!imaging) {
+    setStatus("该版本 Photoshop 不支持 Imaging API", "err");
+    return;
+  }
+  var layer = targetLayer || (d.activeLayers && d.activeLayers[0]);
+  if (!layer) {
+    setStatus("请先选中深度图所在的图层", "err");
+    return;
+  }
+  try {
+    if (d.layers.length < 2 || /^(背景|Background)$/i.test(layer.name || "")) {
+      setStatus("选中的是背景层；请选中那张深度/法线图所在的图层", "err");
+      return;
+    }
+  } catch (eGuard) {
+    /* keep going if the layer list is unavailable */
+  }
+  var size = docSize(d);
+  var fit = normalFit(size.w, size.h);
+  setStatus("正在读取深度图…");
+  try {
+    var res = await core.executeAsModal(
+      async function () {
+        var px = await imaging.getPixels({
+          documentID: d.id,
+          layerID: layer.id,
+          targetSize: { width: fit.w, height: fit.h },
+          componentSize: 8,
+          colorSpace: "RGB"
+        });
+        return px;
+      },
+      { commandName: "Relight 读取深度图" }
+    );
+    var idata = res.imageData;
+    var comps = idata.components || 3;
+    var depthBytes = await imageBytes(idata);
+
+    // one line of evidence for the trace: is this a normal map or a depth map?
+    try {
+      var probeN = 0, probeBlue = 0, probeLo = 255, probeHi = 0;
+      var probeStep = Math.max(1, Math.floor((idata.width * idata.height) / 4000));
+      for (var pi = 0; pi < idata.width * idata.height; pi += probeStep) {
+        var pq = pi * comps;
+        var pr = depthBytes[pq], pg = depthBytes[pq + 1], pb = depthBytes[pq + 2];
+        probeN++;
+        if (pb > pr + 20 && pb > pg + 20) probeBlue++;
+        var pv = Math.round(0.299 * pr + 0.587 * pg + 0.114 * pb);
+        if (pv < probeLo) probeLo = pv;
+        if (pv > probeHi) probeHi = pv;
+      }
+      traceMark(
+        "layer '" + (layer.name || "?") + "' " + idata.width + "x" + idata.height +
+          " blue%=" + Math.round((100 * probeBlue) / Math.max(1, probeN)) +
+          " gray=" + probeLo + "-" + probeHi +
+          " → " + (RL.looksLikeNormals(depthBytes, idata.width, idata.height, comps) ? "normals" : "depth")
+      );
+    } catch (eProbe) {}
+
+    if (RL.looksLikeNormals(depthBytes, idata.width, idata.height, comps)) {
+      // a real normal map: no derivative estimation, no polarity guessing
+      var nf = RL.fieldFromNormals(depthBytes, idata.width, idata.height, comps);
+      if (S.flipNormalY) {
+        for (var fi = 0; fi < nf.sy.length; fi++) nf.sy[fi] = -nf.sy[fi];
+      }
+      await hideLayer(layer);
+      S.normals = nf;
+      S.depth = null;
+      S.depthLayerId = layer.id;
+      S.depthRaw = null;
+      S.depthRange = null;
+      S.depthInvert = false;
+      calibrateFromNormals();
+      updateDepthInfo();
+      renderPreview();
+      setStatus(
+        "法线图 " + nf.w + "×" + nf.h + " 已载入 · 原光向 " +
+          Math.round(S.sourceAz) + "° / " + Math.round(S.sourceEl) + "°（图层已隐藏）",
+        "ok"
+      );
+      return;
+    }
+    S.normals = null;
+    var raw = grayFromPixels(depthBytes, idata.width, idata.height, comps);
+    // A blank (or nearly flat) layer is not a depth map. Deriving normals from
+    // it yields a flat field and a garbage light estimate — that is exactly how
+    // a leftover white "Relight 法线" layer used to break 一键打光.
+    var loB = 255;
+    var hiB = 0;
+    for (var qi = 0; qi < raw.length; qi++) {
+      var qv = raw[qi];
+      if (qv < loB) loB = qv;
+      if (qv > hiB) hiB = qv;
+    }
+    if (hiB - loB < 6) {
+      setStatus(
+        "「" + (layer.name || "当前图层") + "」几乎是纯色（灰度 " + loB + "–" + hiB +
+          "），不是深度/法线图。请点「算新法线」重新生成，或换一张图层。",
+        "err"
+      );
+      return;
+    }
+    // A depth map is monochrome. A colour photo has saturation everywhere, so
+    // it must never be accepted as depth — that is how an ordinary photo layer
+    // used to be mistaken for "已算好法线".
+    if (comps >= 3) {
+      var sampleStep = Math.max(1, Math.floor((idata.width * idata.height) / 6000));
+      var sampleN = 0, sampleGray = 0;
+      for (var gq = 0; gq < idata.width * idata.height; gq += sampleStep) {
+        var gb = gq * comps;
+        var gr = depthBytes[gb], gg = depthBytes[gb + 1], gbl = depthBytes[gb + 2];
+        sampleN++;
+        if (Math.abs(gr - gg) <= 6 && Math.abs(gg - gbl) <= 6) sampleGray++;
+      }
+      var grayRatio = sampleGray / Math.max(1, sampleN);
+      traceMark("depth check '" + (layer.name || "?") + "' grayRatio=" + grayRatio.toFixed(2));
+      if (grayRatio < 0.85) {
+        setStatus(
+          "「" + (layer.name || "当前图层") + "」是彩色图层（灰阶像素仅 " +
+            Math.round(grayRatio * 100) + "%），不是深度图。点「算新法线」重新生成。",
+          "err"
+        );
+        return;
+      }
+    }
+    // The neural filter usually writes the depth into a narrow slice of the
+    // 0..255 range; without a stretch the normals come out almost flat.
+    var hist = new Uint32Array(256);
+    for (var hi = 0; hi < raw.length; hi++) hist[raw[hi]]++;
+    var total = raw.length, acc = 0, lo0 = 0, hi0 = 255;
+    for (var b0 = 0; b0 < 256; b0++) {
+      acc += hist[b0];
+      if (acc >= total * 0.01) { lo0 = b0; break; }
+    }
+    acc = 0;
+    for (var b1 = 255; b1 >= 0; b1--) {
+      acc += hist[b1];
+      if (acc >= total * 0.01) { hi0 = b1; break; }
+    }
+    var span0 = hi0 - lo0;
+    var stretched = raw;
+    if (span0 > 4 && span0 < 250) {
+      stretched = new Uint8Array(raw.length);
+      var k0 = 255 / span0;
+      for (var si = 0; si < raw.length; si++) {
+        var v0 = (raw[si] - lo0) * k0;
+        stretched[si] = v0 < 0 ? 0 : v0 > 255 ? 255 : (v0 | 0);
+      }
+    }
+    S.depthRange = [lo0, hi0];
+    S.depthRaw = stretched;
+    await hideLayer(layer);
+    S.depth = { w: idata.width, h: idata.height, data: S.depthRaw };
+    S.depthLayerId = layer.id;
+    S.depthInvert = false;
+    calibrateDepth();
+    updateDepthInfo();
+    renderPreview();
+    setStatus(
+      "深度图 " + idata.width + "×" + idata.height +
+        " · 灰阶 " + (S.depthRange ? S.depthRange[0] + "–" + S.depthRange[1] : "?") +
+        " · 原光向 " + Math.round(S.sourceAz) + "° / " + Math.round(S.sourceEl) + "°（图层已隐藏）",
+      "ok"
+    );
+  } catch (e) {
+    setStatus("读取深度图失败：" + errText(e), "err");
+  }
+}
+
+/**
+ * Load a lighting reference from the selected layer.
+ *
+ * The reference is a second version of the same picture lit differently —
+ * typically what a generative model returned. Only its low-frequency shading is
+ * borrowed: the result is the original pixels times that light, so the texture
+ * of the real photo is never repainted.
+ */
+async function loadRefFromLayer(which) {
+  var d = activeDoc();
+  if (!d) {
+    setStatus("请先打开一个文档", "err");
+    return;
+  }
+  if (!imaging) {
+    setStatus("该版本 Photoshop 不支持 Imaging API", "err");
+    return;
+  }
+  var layer = which || (d.activeLayers && d.activeLayers[0]);
+  if (!layer) {
+    setStatus("请先选中光照参考所在的图层", "err");
+    return;
+  }
+  var size = docSize(d);
+  var fit = previewFit(size.w, size.h);
+  setStatus("正在读取光照参考…");
+  try {
+    var res = await core.executeAsModal(
+      async function () {
+        var px = await imaging.getPixels({
+          documentID: d.id,
+          layerID: layer.id,
+          targetSize: { width: fit.w, height: fit.h },
+          componentSize: 8,
+          colorSpace: "RGB"
+        });
+        try {
+          layer.visible = false; // keep the reference out of the photo below it
+        } catch (e) {
+          /* not fatal */
+        }
+        return px;
+      },
+      { commandName: "Relight 读取光照参考" }
+    );
+    var idata = res.imageData;
+    var comps = idata.components || 3;
+    var bytes = await imageBytes(idata);
+    S.ref = { w: idata.width, h: idata.height, data: grayFromPixels(bytes, idata.width, idata.height, comps) };
+    S.refLayerId = layer.id;
+    updateRefInfo();
+    await refreshSource(true);
+    setStatus("光照参考 " + idata.width + "×" + idata.height + " 已载入（该图层已隐藏，纹理取自原图）", "ok");
+  } catch (e) {
+    setStatus("读取光照参考失败：" + errText(e), "err");
+  }
+}
+
+function clearRef() {
+  var layer = null;
+  try {
+    var d = activeDoc();
+    if (d && S.refLayerId) {
+      var ls = d.layers;
+      for (var i = 0; i < ls.length; i++) if (ls[i].id === S.refLayerId) layer = ls[i];
+    }
+  } catch (e) {
+    layer = null;
+  }
+  if (layer) {
+    try {
+      layer.visible = true;
+    } catch (e2) {
+      /* cosmetic */
+    }
+  }
+  S.ref = null;
+  S.refLayerId = 0;
+  updateRefInfo();
+  refreshSource(true);
+}
+
+function updateRefInfo() {
+  if (!dom.refInfo) return;
+  if (!S.ref) {
+    dom.refInfo.textContent = "光照参考：未载入 · 把模型重打光的图放一层，选中它再点左边（只借它的光，纹理用原图）";
+    dom.refInfo.className = "toolhint";
+    return;
+  }
+  dom.refInfo.textContent =
+    "光照参考：" + S.ref.w + "×" + S.ref.h + " 已载入 · 只取其光照，纹理仍来自原图";
+  dom.refInfo.className = "toolhint loaded";
+}
+
+function toggleDepthInvert() {
+  if (!S.depthRaw) return;
+  S.depthInvert = !S.depthInvert;
+  var src = S.depthRaw;
+  var out = new Uint8Array(src.length);
+  for (var i = 0; i < src.length; i++) out[i] = 255 - src[i];
+  S.depth = { w: S.depth.w, h: S.depth.h, data: S.depthInvert ? out : src };
+  updateDepthInfo();
+  schedulePreview(0);
+}
+
+function clearDepth() {
+  S.depth = null;
+  S.depthRaw = null;
+  S.depthLayerId = 0;
+  S.depthInvert = false;
+  S.depthSolved = false;
+  S.depthScale = 1;
+  updateDepthInfo();
+  if (S.src) renderPreview();
+}
+
+function updateDepthInfo() {
+  var n = dom.depthInfo;
+  if (!n) return;
+  var srcGone = false;
+  if (S.normals && S.depthLayerId) {
+    srcGone = true;
+    try {
+      var dl = (activeDoc() && activeDoc().layers) || [];
+      for (var di = 0; di < dl.length; di++) {
+        if (dl[di] && dl[di].id === S.depthLayerId) {
+          srcGone = false;
+          break;
+        }
+      }
+    } catch (eG) {
+      srcGone = false;
+    }
+  }
+  if (S.normals && srcGone) {
+    n.textContent = "法线来源图层已被删除（" + S.normals.w + "×" + S.normals.h + "）· 点「算新法线」重算";
+    n.className = "toolhint";
+    return;
+  }
+  if (S.normals) {
+    n.textContent =
+      "法线图 " + S.normals.w + "×" + S.normals.h +
+      (S.depthSolved ? " · 原光向 " + Math.round(S.sourceAz) + "°/" + Math.round(S.sourceEl) + "°" : "") +
+      " · 直接用它算明暗";
+    n.className = "toolhint loaded";
+    if (dom.btnDepthClear) dom.btnDepthClear.style.display = "block";
+    if (dom.btnDepth) dom.btnDepth.textContent = "重新读取法线/深度";
+    return;
+  }
+  if (!S.depth) {
+    n.textContent = "深度：未载入 · 滤镜 → 神经滤镜 → 深度模糊，输出「深度图」后选中该层点上方按钮";
+    n.className = "toolhint";
+    if (dom.btnDepthClear) dom.btnDepthClear.style.display = "none";
+    if (dom.btnDepth) dom.btnDepth.textContent = "用所选图层作为深度图";
+    return;
+  }
+  n.textContent =
+    "深度 " + S.depth.w + "×" + S.depth.h +
+    (S.depthRange ? " · 灰阶 " + S.depthRange[0] + "–" + S.depthRange[1] : "") +
+    " · 白=" + (S.depthInvert ? "远" : "近") +
+    (S.depthSolved ? " · 原光向 " + Math.round(S.sourceAz) + "°/" + Math.round(S.sourceEl) + "° · 拟合 " + (S.depthFitScore || 0).toFixed(2) : "") +
+    "（点此反相）";
+  n.className = "toolhint loaded";
+  if (dom.btnDepthClear) dom.btnDepthClear.style.display = "block";
+  if (dom.btnDepth) dom.btnDepth.textContent = "重新读取所选图层";
+}
+
+function renderMaterialPreview() {
+  var depth = S.depth;
+  var field;
+  var fw;
+  var fh;
+  if (depth) {
+    fw = depth.w;
+    fh = depth.h;
+    field = depthFieldAt(depth.data, fw, fh, S.params.relief / 100);
+  } else {
+    fw = S.src.w;
+    fh = S.src.h;
+    var lum = RL.luminance(S.src.data, fw, fh, S.src.comps);
+    field = RL.fieldFromLuminance(lum, fw, fh, RL.prepare(coreParams(), fw, fh));
+  }
+  var prep = RL.prepare(coreParams(), fw, fh);
+  var mats = effectiveMaterials(fw, fh, S.params.material / 100);
+  var map = RL.buildMaterialLightMap(field, prep, mats);
+  var lo = 9, hi = 0, sum = 0;
+  for (var mi = 0; mi < map.m.length; mi++) {
+    var mv = map.m[mi];
+    if (mv < lo) lo = mv;
+    if (mv > hi) hi = mv;
+    sum += mv;
+  }
+  S.lastBranch = "material";
+  S.lastMapStats = lo.toFixed(2) + ".." + hi.toFixed(2) + " avg " + (sum / Math.max(1, map.m.length)).toFixed(2);
+  return RL.applyLightMap(S.src.data, fw, fh, S.src.comps, map, prep);
+}
+
+function renderSoftPreview() {
+  // greyscale lighting layer from the normals, soft-light composited
+  var prep = RL.prepare(coreParams(), S.src.w, S.src.h);
+  var field;
+  if (S.normals) field = S.normals;
+  else if (S.depth) field = depthFieldAt(S.depth.data, S.depth.w, S.depth.h, S.params.relief / 100);
+  else {
+    var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
+    field = RL.fieldFromLuminance(lum, S.src.w, S.src.h, prep);
+  }
+  var map = RL.buildSoftLightMap(RL.fieldDownsample(field, S.src.w), prep);
+  return RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
+}
+
+function renderNormalsPreview() {
+  var f = RL.fieldDownsample(S.normals, PREVIEW_MAX_W * 2);
+  var prep = RL.prepare(coreParams(), f.w, f.h);
+  var map = RL.buildLightMapFromNormals(f, prep);
+  S.lastBranch = "normals";
+  return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
+}
+
+function renderRefPreview() {
+  // borrow only the light of the reference: original pixels x new/old shading
+  var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
+  var prep = RL.prepare(coreParams(), S.src.w, S.src.h);
+  var map = RL.buildLightMapFromShading(lum, S.ref.data, S.src.w, S.src.h, prep);
+  return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
+}
+
+function renderDepthPreview() {
+  var depth = S.depth;
+  var field = depthFieldAt(depth.data, depth.w, depth.h, S.params.relief / 100);
+  var prep = RL.prepare(coreParams(), depth.w, depth.h);
+  var map = RL.buildLightMapFromNormals(field, prep);
+  return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
+}
+
+/* ------------------------------------------------------------------ *
+ * preview
+ * ------------------------------------------------------------------ */
+
+/** Resolution for normal/depth maps: much higher than the preview, so shading
+ *  edges follow the geometry instead of a 520 px lattice. */
+function normalFit(w, h) {
+  var s = Math.min(1, NORMALS_MAX / Math.max(w, h));
+  return { w: Math.max(32, Math.round(w * s)), h: Math.max(32, Math.round(h * s)) };
+}
+
+function previewFit(w, h) {
+  var big = (w * h) / 1e6 > BIG_DOC_MP;
+  var maxW = big ? PREVIEW_SMALL_W : PREVIEW_MAX_W;
+  var maxH = big ? PREVIEW_SMALL_H : PREVIEW_MAX_H;
+  var s = Math.min(maxW / w, maxH / h, 1);
+  return { w: Math.max(32, Math.round(w * s)), h: Math.max(32, Math.round(h * s)) };
+}
+
+function renderPreview() {
+  if (!S.src) return;
+  var t0 = Date.now();
+  var out;
+  try {
+    if (S.softMode) out = renderSoftPreview();
+    else if (S.ref) out = renderRefPreview();
+    else if (S.normals) out = renderNormalsPreview();
+    else if (S.params.material > 0) out = renderMaterialPreview();
+    else out = S.depth ? renderDepthPreview() : RL.render(S.src.data, S.src.w, S.src.h, S.src.comps, coreParams());
+  } catch (e) {
+    setStatus("预览失败：" + errText(e), "err");
+    return;
+  }
+  S.lastSig = bufferSignature(out);
+  S.afterURL = PNG.dataURL(S.src.w, S.src.h, packRGB(out, S.src.comps), false);
+  S.lastRender = Date.now();
+  S.lastMs = S.lastRender - t0;
+  S.lastFullMs = S.lastMs;
+  dom.preview.src = S.afterURL;
+  dom.preview.style.display = "block";
+  dom.previewTag.style.display = "block";
+  dom.previewEmpty.style.display = "none";
+  var extra = S.bigDoc ? " · 大图模式" : "";
+  if (S.subject) extra += " · 主体 " + Math.round((S.subject.coverage || 0) * 100) + "%";
+  else if (S.params.subjectOnly > 0) extra += " · 无主体蒙版（全幅打光）";
+  if (S.softMode) {
+    extra += " · 柔光 · 不透明度 " + Math.round(Math.min(1, (S.params.relief / 100) * 0.75) * 100) + "%";
+  } else if (S.params.material > 0) {
+    var what = materialSummary();
+    if (what) extra += " · " + what;
+  }
+  var dev = lightAngleFromSource();
+  if (dev >= 60 && !S.softMode) {
+    extra += " · 光位偏离原光向 " + Math.round(dev) + "°，暗部容易出黑圈/漩涡，可先「对齐原光向」";
+  }
+  paintLightPin();
+  paintSourceLine();
+  setStatus("预览 " + S.src.w + "×" + S.src.h + " · " + (S.lastRender - t0) + " ms" + extra);
+}
+
+/** Cheap order-sensitive fingerprint of a rendered buffer. */
+function bufferSignature(buf) {
+  var h = 0;
+  var step = Math.max(1, Math.floor(buf.length / 4096));
+  for (var i = 0; i < buf.length; i += step) {
+    h = (h * 31 + buf[i]) % 1000000007;
+  }
+  return h;
+}
+
+/**
+ * In-panel self test. Runs the *real* preview and canvas passes for every
+ * slider and writes what actually changed. Triggered by a file in the plugin
+ * data folder so it never runs during normal use:
+ *
+ *   <PluginData>/relight-selftest.json  →  { "run": true }
+ *   <PluginData>/relight-selftest-result.json  ← results
+ */
+async function runSelfTestIfAsked() {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var trigger = null;
+    try {
+      trigger = await folder.getEntry("relight-selftest.json");
+    } catch (eNo) {
+      return false;
+    }
+    var cfg = {};
+    try {
+      cfg = JSON.parse(await trigger.read());
+    } catch (eParse) {}
+    // take the trigger away *before* running: a failure halfway through must not
+    // leave the panel re-running the sweep every few seconds (it froze the UI)
+    try {
+      await trigger.delete();
+    } catch (eDel0) {}
+    var rows = [];
+    var keys = [];
+    for (var i = 0; i < SLIDERS.length; i++) keys.push(SLIDERS[i].key);
+    var saved = {};
+    for (var k2 in S.params) if (Object.prototype.hasOwnProperty.call(S.params, k2)) saved[k2] = S.params[k2];
+    var savedSoft = S.softMode;
+
+    var mode = cfg.mode === "ratio" ? false : true;
+    S.softMode = mode;
+    var pass = cfg.pass || "preview";
+    var restoreAll = function () {
+      for (var kk in saved) {
+        if (Object.prototype.hasOwnProperty.call(saved, kk)) S.params[kk] = saved[kk];
+      }
+      S.softMode = savedSoft;
+      paintAllSliders();
+    };
+
+    setStatus("自检进行中…");
+    try {
+    for (var ki = 0; ki < keys.length; ki++) {
+      var spec = SLIDERS[ki];
+      var lo = spec.min;
+      var hi = spec.max;
+      if (lo === hi) continue;
+      var mid = saved[spec.key];
+      S.params[spec.key] = lo;
+      var a = await selfTestRender(pass);
+      S.params[spec.key] = hi;
+      var b = await selfTestRender(pass);
+      S.params[spec.key] = mid;
+      rows.push({ key: spec.key, lo: lo, hi: hi, a: a, b: b, changed: a !== b });
+    }
+    } finally {
+      restoreAll();
+    }
+
+    var result = { build: BUILD, mode: mode ? "soft" : "ratio", pass: pass, rows: rows };
+    var outEntry = null;
+    try {
+      outEntry = await folder.getEntry("relight-selftest-result.json");
+    } catch (eNo2) {
+      outEntry = await folder.createFile("relight-selftest-result.json", { overwrite: true });
+    }
+    await outEntry.write(JSON.stringify(result, null, 1));
+    try {
+      await trigger.delete();
+    } catch (eDel) {}
+    renderPreview();
+    setStatus("自检完成：" + (mode ? "柔光" : "倍率") + " / " + pass, "ok");
+    return true;
+  } catch (e) {
+    setStatus("自检失败：" + errText(e), "err");
+    return false;
+  }
+}
+
+/** Render one pass for the self test and return a comparable number. */
+async function selfTestRender(pass) {
+  if (pass === "canvas") {
+    S.lastRenderDelta = null;
+    var d0 = activeDoc();
+    if (!d0) return null;
+    try {
+      await core.executeAsModal(async function () {
+        var layer = await ensurePreviewLayer(d0);
+        await renderInto(d0, layer, "Relight 自检");
+      }, { commandName: "Relight 自检" });
+    } catch (e) {
+      return null;
+    }
+    return typeof S.lastRenderDelta === "number" ? Math.round(S.lastRenderDelta * 1000) : null;
+  }
+  renderPreview();
+  return typeof S.lastSig === "number" ? S.lastSig : null;
+}
+
+function schedulePreview(delay) {
+  if (S.timer) clearTimeout(S.timer);
+  S.timer = setTimeout(function () {
+    S.timer = 0;
+    renderPreview();
+  }, delay || 0);
+}
+
+function onParamChange(key, commit) {
+  scheduleSaveState();
+  if (key === "az" || key === "el") {
+    paintSphere();
+    // the yellow guide must follow the head immediately, otherwise it shows the
+    // previous angle while the sliders show the new one
+    paintLightPin();
+  }
+  // Always the same resolution — drag and release must look identical. Only the
+  // *rate* is limited while dragging (90 ms), never the quality.
+  S.fastDrag = false;
+  var wait = 0;
+  if (!commit) {
+    var since = Date.now() - S.lastRender;
+    wait = since > 90 ? 0 : 90 - since;
+  }
+  schedulePreview(wait);
+  // canvas preview is a full-resolution pass (60 Mpx here): only refresh it when
+  // the user lets go of a slider, and wait long enough that they have really
+  // stopped. Dragging updates the small preview only.
+  if (commit) scheduleCanvasPreview(900);
+}
+
+/* ------------------------------------------------------------------ *
+ * photoshop io
+ * ------------------------------------------------------------------ */
+
+function readPixels(d, tw, th) {
+  return core.executeAsModal(
+    async function () {
+      var base = {
+        documentID: d.id,
+        targetSize: { width: tw, height: th },
+        componentSize: 8,
+        colorSpace: "RGB"
+      };
+      try {
+        return await imaging.getPixels(base);
+      } catch (e) {
+        var layer = d.activeLayers && d.activeLayers[0];
+        if (!layer) throw e;
+        base.layerID = layer.id;
+        return await imaging.getPixels(base);
+      }
+    },
+    { commandName: "Relight 读取像素" }
+  );
+}
+
+function estimateSource() {
+  if (!S.src || S.depth) return;
+  var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
+  var est = RL.estimateLight(lum, S.src.w, S.src.h, { az: S.sourceAz, el: S.sourceEl });
+  S.sourceAz = est.az;
+  S.sourceEl = est.el;
+  S.params.az = est.az;
+  S.params.el = est.el;
+  paintSlider(ctl.az);
+  paintSlider(ctl.el);
+  paintSphere();
+}
+
+async function refreshSource(forceEstimate) {
+  var d = activeDoc();
+  if (!d) {
+    emptyState();
+    return;
+  }
+  if (!imaging) {
+    emptyState();
+    setStatus("该版本 Photoshop 不支持 Imaging API（需要 24.4 及以上）", "err");
+    return;
+  }
+  var size = docSize(d);
+  if (!size.w || !size.h) {
+    emptyState();
+    return;
+  }
+  if (docBits(d) !== 8) {
+    emptyState();
+    setStatus("当前文档是 " + docBits(d) + " 位/通道，请先「图像 → 模式 → 8 位/通道」", "err");
+    return;
+  }
+  var key = d.id + ":" + size.w + "x" + size.h;
+  var sameDoc = key === S.docKey;
+  var hadDoc = !!S.docKey;
+  S.bigDoc = (size.w * size.h) / 1e6 > BIG_DOC_MP;
+  S.docKey = key;
+  if (!sameDoc && hadDoc) {
+    // switching documents: nothing computed for the previous picture may be
+    // reused (that is why 一键打光 used to claim "法线已有" on a fresh photo)
+    S.normals = null;
+    S.normalsRaw = null;
+    S.depth = null;
+    S.depthRaw = null;
+    S.depthLayerId = 0;
+    S.depthInvert = false;
+    S.depthRange = null;
+    S.subjectNormals = false;
+    S.subject = null;
+    S.subjectRaw = null;
+    S.depthFitScore = 0;
+    S.fullSrc = null;
+    S.fullDirty = true;
+    traceMark("document changed → cleared normals/depth/mask");
+  }
+  var fit = previewFit(size.w, size.h);
+  try {
+    var res = await readPixels(d, fit.w, fit.h);
+    var idata = res.imageData;
+    var comps = idata.components || (idata.hasAlpha ? 4 : 3);
+    var bytes = await imageBytes(idata);
+    S.src = { w: idata.width, h: idata.height, comps: comps, data: bytes };
+    S.mat = null;
+    S.matKey = "";
+    S.beforeURL = PNG.dataURL(S.src.w, S.src.h, packRGB(S.src.data, comps), false);
+    if (!sameDoc || forceEstimate || S.sourceAz === null) estimateSource();
+
+    var restored = false;
+    try {
+      restored = await restoreState();
+    } catch (eR) {}
+    if (restored) {
+      setStatus("已恢复上次的进度");
+      paintAllSliders();
+      paintDirPad();
+    }
+    if (!S.lightX0 || typeof S.lightX0 !== "number") {
+      S.lightX0 = typeof S.lightX === "number" ? S.lightX : 0.5;
+    }
+    if (typeof S.lightY0 !== "number") {
+      S.lightY0 = typeof S.lightY === "number" ? S.lightY : 0.2;
+    }
+    if (!restored && (typeof S.lightX !== "number" || typeof S.lightY !== "number")) {
+      // One fixed default, *inside* the frame above the subject. It used to be
+      // projected onto the frame edge from the estimated source direction, which
+      // parked the lamp at a grazing angle and made the relight almost invisible
+      // (measured: 0.025 vs 0.104 mean light change). After this the dial never
+      // moves the source again.
+      S.lightX = 0.5;
+      S.lightY = 0.2;
+      // the lamp that lit the *original* photo is frozen here; the wheel may not
+      // move it, only the head aim
+      S.lightX0 = S.lightX;
+      S.lightY0 = S.lightY;
+    }
+    else {
+      paintSlider(ctl.az);
+      paintSlider(ctl.el);
+      paintSphere();
+    }
+    renderPreview();
+    setDocInfo(d, size);
+    setButtonsEnabled(true);
+    try {
+      var adopted = await adoptDocumentAssets();
+      if (adopted) {
+        renderPreview();
+        setStatus(
+          "已自动接上文档里的" +
+            (S.normals ? "法线" : S.depth ? "深度" : "") +
+            (S.subject ? " + 图层蒙版" : "") +
+            "，可以直接打光了"
+        );
+      }
+    } catch (eAdopt) {}
+    autoAdoptSelection(d);
+    if (looksLikeNormalDocument(d)) {
+      setStatus("当前文档看起来是一张法线图（蓝紫为主），不是照片 —— 请切回你的照片再打光", "err");
+    }
+  } catch (e) {
+    setStatus("读取图像失败：" + errText(e), "err");
+    setButtonsEnabled(false);
+  }
+}
+
+/** If the user already has a selection, use it as the subject without asking. */
+async function autoAdoptSelection(d) {
+  if (S.subject || S.autoSelBusy) return;
+  if (!d || !imaging.getSelection) return;
+  S.autoSelBusy = true;
+  try {
+    var mask = await readSelectionMask();
+    if (mask && mask.coverage > 0.02 && mask.coverage < 0.95) {
+      S.subject = mask;
+      if (S.params.subjectOnly < 50) S.params.subjectOnly = 100;
+      if (ctl.subjectOnly) paintSlider(ctl.subjectOnly);
+      if (S.subjectNormals) applySubjectNormals();
+      updateSelInfo();
+      setStatus(
+        "检测到已有选区，已自动作为主体蒙版（覆盖 " + Math.round(mask.coverage * 100) + "% 画面）",
+        "ok"
+      );
+      schedulePreview(0);
+    }
+  } catch (eAuto) {
+    /* no selection is the normal case */
+  }
+  S.autoSelBusy = false;
+}
+
+/** Keep the hint under the buttons honest about the mask in use. */
+function updateSelInfo() {
+  if (!dom.selInfo) return;
+  if (S.subject) {
+    dom.selInfo.textContent =
+      "主体蒙版：" + Math.round((S.subject.coverage || 0) * 100) + "% 画面" +
+      "（图层蒙版）" +
+      " · 换蒙版后再点一次「用图层蒙版」";
+    dom.selInfo.className = "toolhint loaded";
+  } else {
+    dom.selInfo.textContent = "主体蒙版：未使用 · 先「选择 → 主体」，再点「用当前选区」";
+    dom.selInfo.className = "toolhint";
+  }
+}
+
+/**
+ * Remove the temporary files the panel writes.
+ *
+ * The normal-map PNG is only a carrier between ComfyUI and Photoshop; once the
+ * layer exists it is dead weight. Debug reports left over from troubleshooting
+ * go too, but user-facing files (the prompt text) are kept.
+ */
+async function cleanTempFiles(opts) {
+  var keepNormal = !!(opts && opts.keepNormal);
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var entries = await folder.getEntries();
+    var removed = 0;
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (!e || e.isFolder) continue;
+      var n = e.name || "";
+      // user data must survive every cleanup pass
+      if (/^(relight-prompt\.txt|relight-state\.json|subject-mask\.bin)$/i.test(n)) continue;
+      var isNormal = /^comfy_normals.*\.png$/i.test(n);
+      var isUpload = /^relight_input.*\.png$/i.test(n);
+      var isReport = /^(align|selbug|comfyfail|apply|native|fill|maskapi|lm|dup|dup2|click|oneclick|range|hide|nodlg|sharp|boot|alive|api|inten|arc|sel|ui|en|soft|prompt2|comfy|comfy2|comfy3|doc|imp|pin|nrm|nrm2|depth|depth2|layers|get|mask2|save|shading|mat|cleanup|arc|auto|big|psd|report|src|zoom|fuse|clip|sel2|sel3|nodlg|alive2)\d*\.json$/i.test(n);
+      var isDebugPng = /^(before|big|psd_|sel_|photo_real|mask|panel_|relief_truth|_test_big|_panel_preview|depth_relight|demo_|material|photo|relight|subject|trace)/i.test(n) && /\.(png|raw|txt)$/i.test(n);
+      var isDebugJson = /^(probe|prompt|promptdbg|shell|canvas|custom|drag|full|gen|layout|pb)\d*\.json$/i.test(n);
+      if (isNormal && keepNormal) continue;
+      if (isNormal || isUpload || isReport || isDebugPng || isDebugJson) {
+        try {
+          await e.delete();
+          removed++;
+        } catch (eDel) {
+          /* locked or already gone */
+        }
+      }
+    }
+    return removed;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/**
+ * Where is the scene "far away"? 1 = distant, 0 = near.
+ *
+ * With a depth map this is exact (our depth convention is white = near). With
+ * only a subject mask the background stands in for distance. Either way the
+ * light shafts get thicker in the distance and thinner up close, which is how
+ * volumetric light actually behaves.
+ */
+function buildHazeMap() {
+  try {
+    if (S.depth && S.depth.data) {
+      var src = S.depth.data;
+      var dw = S.depth.w;
+      var dh = S.depth.h;
+      var tw = Math.min(256, dw);
+      var th = Math.max(8, Math.round((dh / dw) * tw));
+      var out = new Float32Array(tw * th);
+      for (var y = 0; y < th; y++) {
+        var sy = Math.min(dh - 1, Math.floor(((y + 0.5) * dh) / th));
+        for (var x = 0; x < tw; x++) {
+          var sx = Math.min(dw - 1, Math.floor(((x + 0.5) * dw) / tw));
+          out[y * tw + x] = 1 - src[sy * dw + sx] / 255;
+        }
+      }
+      return { w: tw, h: th, data: out };
+    }
+    if (S.subject) {
+      var mw = S.subject.w;
+      var mh = S.subject.h;
+      var o2 = new Float32Array(mw * mh);
+      for (var i = 0; i < o2.length; i++) o2[i] = 1 - S.subject.data[i];
+      return { w: mw, h: mh, data: o2 };
+    }
+  } catch (e) {
+    /* fall through */
+  }
+  return null;
+}
+
+/**
+ * Remember where the user was, so reloading the panel does not throw the work
+ * away (params, light position, subject mask).
+ */
+async function saveState() {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var st = {
+      v: BUILD,
+      docKey: S.docKey,
+      params: S.params,
+      softMode: S.softMode,
+      sourceAz: S.sourceAz,
+      sourceEl: S.sourceEl,
+      lightX: S.lightX,
+      lightY: S.lightY,
+      lightX0: S.lightX0,
+      lightY0: S.lightY0,
+      comfyExport: S.comfyExport,
+      subjectNormals: S.subjectNormals,
+      subject: S.subject ? { w: S.subject.w, h: S.subject.h, coverage: S.subject.coverage } : null
+    };
+    var f = await folder.createFile("relight-state.json", { overwrite: true });
+    await f.write(JSON.stringify(st));
+    if (S.subject) {
+      var n = S.subject.data.length;
+      var bin = new Uint8Array(n);
+      for (var i = 0; i < n; i++) {
+        var v = S.subject.data[i];
+        bin[i] = v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
+      }
+      var mf = await folder.createFile("subject-mask.bin", { overwrite: true });
+      await mf.write(bin);
+    }
+  } catch (e) {
+    /* remembering is a convenience, never fatal */
+  }
+}
+
+var SAVE_TIMER = 0;
+function scheduleSaveState() {
+  if (SAVE_TIMER) clearTimeout(SAVE_TIMER);
+  SAVE_TIMER = setTimeout(function () {
+    SAVE_TIMER = 0;
+    saveState();
+  }, 700);
+}
+
+/** Restore the remembered state for this document. */
+async function restoreState() {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var entry = null;
+    try {
+      entry = await folder.getEntry("relight-state.json");
+    } catch (eNo) {
+      return false;
+    }
+    var text = await entry.read();
+    var st = JSON.parse(text);
+    if (!st || st.docKey !== S.docKey) return false;
+    if (st.params) {
+      for (var k in st.params) {
+        if (Object.prototype.hasOwnProperty.call(st.params, k) && Object.prototype.hasOwnProperty.call(S.params, k)) {
+          S.params[k] = st.params[k];
+        }
+      }
+    }
+    if (typeof st.softMode === "boolean") S.softMode = st.softMode;
+    if (typeof st.sourceAz === "number") S.sourceAz = st.sourceAz;
+    if (typeof st.sourceEl === "number") S.sourceEl = st.sourceEl;
+    if (typeof st.lightX === "number") S.lightX = st.lightX;
+    if (typeof st.lightY === "number") S.lightY = st.lightY;
+    if (typeof st.lightX0 === "number") S.lightX0 = st.lightX0;
+    if (typeof st.lightY0 === "number") S.lightY0 = st.lightY0;
+    if (typeof st.comfyExport === "number") S.comfyExport = st.comfyExport;
+    if (typeof st.subjectNormals === "boolean") S.subjectNormals = st.subjectNormals;
+
+    if (st.subject) {
+      try {
+        var mf = await folder.getEntry("subject-mask.bin");
+        var buf = await mf.read({ format: formats.binary });
+        var bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer || buf);
+        if (bytes.length === st.subject.w * st.subject.h) {
+          var data = new Float32Array(bytes.length);
+          for (var j = 0; j < bytes.length; j++) data[j] = bytes[j] / 255;
+          S.subject = { w: st.subject.w, h: st.subject.h, data: data, coverage: st.subject.coverage, fromLayerMask: true };
+        }
+      } catch (eMask) {
+        /* the mask can always be re-read from the layer */
+      }
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Adopt whatever the document already carries, so a reload does not make the
+ * user redo the normal pass or re-pick the mask.
+ */
+async function adoptDocumentAssets(force) {
+  if (force) {
+    S.subject = null;
+    S.normals = null;
+    S.depth = null;
+    S.depthFitScore = 0;
+    updateSelInfo();
+  }
+  var d = activeDoc();
+  if (!d) return false;
+  var didSomething = false;
+
+  // 1) subject mask from a layer mask, if the panel has none yet.
+  //    Several layers can carry masks (gradient fills, adjustment layers…), so
+  //    pick the one whose mask actually looks like a subject: a plausible area,
+  //    not a full-frame gradient.
+  if (!S.subject) {
+    try {
+      var maskLayer = null;
+      var candidates = [];
+      var ls = d.layers || [];
+      for (var i = 0; i < ls.length; i++) {
+        if (ls[i] && ls[i].mask) candidates.push(ls[i]);
+      }
+      for (var ci = 0; ci < candidates.length; ci++) {
+        var cov = await layerMaskCoverage(d, candidates[ci]);
+        traceMark("mask candidate " + candidates[ci].name + " coverage=" + cov);
+        if (cov >= 0.02 && cov <= 0.7) {
+          maskLayer = candidates[ci];
+          break;
+        }
+      }
+      if (!maskLayer && candidates.length) maskLayer = candidates[0];
+      if (maskLayer) {
+        try {
+          await core.executeAsModal(
+            async function () {
+              d.activeLayers = [maskLayer];
+            },
+            { commandName: "Relight 选中蒙版层" }
+          );
+        } catch (eSel) {}
+        await useSelectionAsSubject();
+        if (S.subject) didSomething = true;
+      }
+    } catch (eMask) {}
+  }
+
+  // 2) normals: a layer named like a normal map (or anything that looks like one)
+  if (!S.normals && !S.depth) {
+    var target = null;
+    try {
+      var all = d.layers || [];
+      for (var j = 0; j < all.length; j++) {
+        var nm = String((all[j] && all[j].name) || "");
+        if (/法线|normal|nrm/i.test(nm)) {
+          target = all[j];
+          break;
+        }
+      }
+      if (!target && all.length > 1) {
+        // fall back to the top non-background layer: it is usually the added map
+        for (var k = all.length - 1; k >= 0; k--) {
+          var cand = all[k];
+          if (cand && !/^(背景|Background)$/i.test(cand.name || "")) {
+            target = cand;
+            break;
+          }
+        }
+      }
+    } catch (eList) {}
+    if (target) {
+      await loadDepthFromLayer(target);
+      if (S.normals || S.depth) didSomething = true;
+    }
+  }
+  return didSomething;
+}
+
+/**
+ * ComfyUI writes every SaveImage result into its output folder, so retries pile
+ * up as dead normal maps. Locate that folder so the panel can clean up.
+ */
+var COMFY_OUTPUT_DIRS = [
+  "ComfyUI-Shared/output",
+  "ComfyUI-Installs/ComfyUI/ComfyUI/output",
+  "ComfyUI/output"
+];
+
+async function findComfyOutput() {
+  var fsMod = require("uxp").storage.localFileSystem;
+  var home = null;
+  try {
+    home = await fsMod.getFolder();
+  } catch (eHome) {
+    home = null;
+  }
+  var roots = ["~"];
+  if (home) roots = [home.nativePath || "~"];
+  for (var r = 0; r < roots.length; r++) {
+    for (var i = 0; i < COMFY_OUTPUT_DIRS.length; i++) {
+      var pathGuess = roots[r] + "/" + COMFY_OUTPUT_DIRS[i];
+      try {
+        var folder = await fsMod.getEntryWithUrl("file:" + pathGuess);
+        if (folder && folder.isFolder) return { folder: folder, path: pathGuess };
+      } catch (eTry) {
+        /* try the next candidate */
+      }
+    }
+  }
+  return null;
+}
+
+/** Delete generated normal maps, keeping the newest `keep` files. */
+async function cleanComfyNormals(keep) {
+  var found = await findComfyOutput();
+  if (!found) {
+    setStatus("没找到 ComfyUI 的输出目录（试过 ~/ComfyUI-Shared/output 等）", "err");
+    return;
+  }
+  setStatus("正在清理 " + found.path + " 里的旧法线图…");
+  var entries;
+  try {
+    entries = await found.folder.getEntries();
+  } catch (eList) {
+    setStatus("无法读取输出目录：" + errText(eList), "err");
+    return;
+  }
+  var keepN = typeof keep === "number" ? keep : 1;
+  var victims = [];
+  for (var i = 0; i < entries.length; i++) {
+    var en = entries[i];
+    if (!en || en.isFolder) continue;
+    if (!/^relight_normals.*\.png$/i.test(en.name || "")) continue;
+    victims.push(en);
+  }
+  victims.sort(function (a, b) {
+    return String(a.name).localeCompare(String(b.name));
+  });
+  var removed = 0;
+  for (var k = 0; k < victims.length - keepN; k++) {
+    try {
+      await victims[k].delete();
+      removed++;
+    } catch (eDel) {
+      /* locked */
+    }
+  }
+  setStatus(
+    removed
+      ? "已清理 " + removed + " 张旧法线图（保留最新 " + keepN + " 张）"
+      : "输出目录里没有可清理的旧法线图（共 " + victims.length + " 张）"
+  );
+}
+
+/** Hide a layer for real: UXP drops `visible = false` unless a modal is open. */
+async function hideLayer(layer) {
+  if (!layer) return false;
+  try {
+    if (layer.visible === false) return true;
+  } catch (eV) {
+    /* fall through */
+  }
+  try {
+    await core.executeAsModal(
+      async function () {
+        layer.visible = false;
+      },
+      { commandName: "Relight 隐藏图层" }
+    );
+    return true;
+  } catch (eHide) {
+    return false;
+  }
+}
+
+/** Hide every auxiliary layer the plugin creates (normal map, preview). */
+async function hideAuxLayers() {
+  var d = activeDoc();
+  if (!d) return;
+  var hidden = 0;
+  try {
+    var ls = d.layers;
+    for (var i = 0; i < ls.length; i++) {
+      var nm = ls[i].name || "";
+      if (/^Relight 法线$|^comfy_normals$|^Relight 预览$/.test(nm)) {
+        if (await hideLayer(ls[i])) hidden++;
+      }
+    }
+  } catch (e) {
+    /* ignore */
+  }
+  setStatus(hidden ? "已隐藏 " + hidden + " 个辅助图层（法线/预览）" : "没有需要隐藏的辅助图层", "ok");
+}
+
+function looksLikeNormalDocument(d) {
+  // a normal map is dominated by blue with a mid-grey red/green spread; a photo
+  // essentially never looks like that at the document level
+  try {
+    if (!S.src || !S.src.data) return false;
+    var n = Math.min(4000, S.src.w * S.src.h);
+    var step = Math.max(1, Math.floor((S.src.w * S.src.h) / n));
+    var bluish = 0;
+    var total = 0;
+    for (var i = 0; i < S.src.w * S.src.h; i += step) {
+      var q = i * S.src.comps;
+      var r = S.src.data[q];
+      var g = S.src.data[q + 1];
+      var b = S.src.data[q + 2];
+      total++;
+      if (b > r + 20 && b > g + 20) bluish++;
+    }
+    return total > 0 && bluish / total > 0.45;
+  } catch (e) {
+    return false;
+  }
+}
+
+var BUILD = "2.69.0";
+
+function setDocInfo(d, size) {
+  if (!dom.docInfo) return;
+  var mode = "";
+  try {
+    var m = String(d.mode || "");
+    if (/RGB/i.test(m)) mode = "RGB";
+    else if (/gray/i.test(m)) mode = "灰度";
+    else if (/CMYK/i.test(m)) mode = "CMYK";
+    else if (/lab/i.test(m)) mode = "Lab";
+    else if (/index/i.test(m)) mode = "索引";
+  } catch (e) {
+    mode = "";
+  }
+  var parts = [size.w + "×" + size.h];
+  if (mode) parts.push(mode);
+  parts.push(docBits(d) + " 位");
+  if ((size.w * size.h) / 1e6 > BIG_DOC_MP) parts.push("大图");
+  parts.push("v" + BUILD);
+  dom.docInfo.textContent = parts.join(" · ");
+}
+
+function emptyState() {
+  S.src = null;
+  S.docKey = "";
+  dom.preview.style.display = "none";
+  dom.previewTag.style.display = "none";
+  dom.previewEmpty.style.display = "flex";
+  dom.docInfo.textContent = "未打开文档 · v" + BUILD;
+  clearDepth();
+  setButtonsEnabled(false);
+  setStatus("就绪");
+}
+
+function setButtonsEnabled(on) {
+  [dom.btnAdopt, dom.btnApply, dom.btnSave, dom.btnReset, dom.btnEstimate, dom.btnAlign, dom.btnDepth, dom.btnCanvas, dom.btnPrompt, dom.btnFuse, dom.btnUseSel, dom.btnComfy, dom.btnFlipY, dom.btnSubNorm, dom.btnNormSize, dom.btnMode, dom.btnOneClick, dom.btnHideAux, dom.btnReload].forEach(function (b) {
+    if (b) b.disabled = !on || S.busy;
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * apply / save
+ * ------------------------------------------------------------------ */
+
+/**
+ * Persistent diagnostics. The panel's status line is invisible to anyone but the
+ * user, so the render path also appends facts to a small log file we can read
+ * afterwards (that is how "canvas preview shows nothing" gets explained).
+ */
+var PREVIEW_LOG_MAX = 64 * 1024;
+async function previewLog(msg) {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var name = "relight-preview.log";
+    var entry = null;
+    try {
+      entry = await folder.getEntry(name);
+    } catch (eNo) {
+      entry = await folder.createFile(name, { overwrite: true });
+      await entry.write(BUILD + " log start\n");
+    }
+    var old = "";
+    try {
+      old = await entry.read();
+    } catch (eRead) {
+      old = "";
+    }
+    if (old.length > PREVIEW_LOG_MAX) old = old.slice(old.length - PREVIEW_LOG_MAX / 2);
+    var line = new Date().toISOString().slice(11, 19) + " [" + BUILD + "] " + msg + "\n";
+    await entry.write(old + line);
+  } catch (e) {
+    /* logging must never break the preview */
+  }
+}
+
+function traceMark(m) {
+  if (!S.trace) S.trace = [];
+  S.trace.push(m);
+  if (S.onTrace) {
+    try {
+      S.onTrace(m);
+    } catch (e) {
+      /* tracing must never break the panel */
+    }
+  }
+}
+
+function layerCount(d) {
+  try {
+    var ls = d.layers;
+    return ls ? ls.length : -1;
+  } catch (e) {
+    return -1;
+  }
+}
+
+async function stampVisible(d) {
+  /* Create the layer the result is written into.
+   *
+   * This used to "stamp visible" (mergeVisible + rename) because that keeps the
+   * layer look. But we overwrite every pixel anyway, and mergeVisible is the one
+   * command that reliably wedges Photoshop: on a single-layer document it tries
+   * to show a "command unavailable" alert inside executeAsModal (which cannot
+   * display, so it deadlocks), and it also fails oddly on documents with groups.
+   * An empty layer plus putPixels is equivalent and safe. */
+  traceMark("stamp:start");
+  var before = layerCount(d);
+
+  // 1. empty layer above the current one — the normal path
+  try {
+    await bp(
+      [
+        {
+          _obj: "make",
+          _target: [{ _ref: "layer" }],
+          using: { _obj: "layer", name: "Relight 打光" },
+          _options: { dialogOptions: "dontDisplay" }
+        }
+      ],
+      {}
+    );
+    var made = d.activeLayers && d.activeLayers[0];
+    if (made && layerCount(d) > before) {
+      traceMark("stamp:made-empty");
+      // verify the layer really landed: writing pixels into a layer that does not
+  // exist looks exactly like "canvas preview does nothing"
+  try {
+    var found = null;
+    var ls2 = d.layers || [];
+    for (var vi = 0; vi < ls2.length; vi++) {
+      if (made && ls2[vi] && ls2[vi].id === made.id) {
+        found = ls2[vi];
+        break;
+      }
+    }
+    if (!found) {
+      previewLog("preview layer MISSING after make (name=" + (made && made.name) + ")");
+      setStatus("画布预览图层没建成（make 没生效）——请确认没有锁定全部图层", "err");
+      return null;
+    }
+    return found;
+  } catch (eVerify) {
+    return made;
+  }
+    }
+  } catch (eMake) {
+    traceMark("stamp:make-err " + errText(eMake));
+  }
+
+  // 2. last resort: duplicate the current layer (keeps the document size right)
+  try {
+    await bp(
+      [
+        {
+          _obj: "duplicate",
+          _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }],
+          name: "Relight 打光",
+          _options: { dialogOptions: "dontDisplay" }
+        }
+      ],
+      {}
+    );
+    var dup = d.activeLayers && d.activeLayers[0];
+    if (dup && layerCount(d) > before) {
+      traceMark("stamp:duplicated");
+      return dup;
+    }
+  } catch (eDup) {
+    traceMark("stamp:duplicate-err " + errText(eDup));
+  }
+
+  throw new Error("无法创建用于打光的新图层（当前文档不支持新建图层）");
+}
+
+/**
+ * Luminance at the light-map resolution, without ever materialising a
+ * full-resolution float buffer (a 60 MP file would need 240 MB for that alone).
+ * The RGB buffer is box-filtered down first, then luminance is taken there.
+ */
+function shadingAtMapSize(src, w, h, comps, lw, lh) {
+  if (lw === w && lh === h) return RL.luminance(src, w, h, comps);
+  var small = RL.downscaleRGB(src, w, h, comps, lw, lh);
+  return RL.luminance(small, lw, lh, 3);
+}
+
+/**
+ * Render the current settings at full resolution into `layer`.
+ *
+ * Shared by "应用到新图层" and by the on-canvas preview, so what you see on the
+ * canvas is produced by exactly the same code as what gets applied.
+ */
+async function renderInto(d, layer, label) {
+  // Read the *composite* rather than the stamped layer: the stamped layer
+  // may be a copy of whatever was selected (a hidden depth or lighting
+  // reference, an adjustment layer...), while the composite is always the
+  // picture the user is looking at. Hidden leftovers (depth map, lighting
+  // reference) are already switched off, and the new layer is hidden for
+  // the read so it cannot contribute either.
+  try {
+    layer.visible = false;
+  } catch (eHide) {
+    /* not fatal */
+  }
+  traceMark("apply:read-composite");
+  var src = null;
+  var w = 0;
+  var h = 0;
+  var comps = 3;
+  if (S.fullSrc && S.fullSrc.id === d.id && !S.fullDirty) {
+    // the composite (with our layer hidden) does not change between slider
+    // moves, so re-reading 180 MB every time was the main source of lag
+    src = S.fullSrc.data;
+    w = S.fullSrc.w;
+    h = S.fullSrc.h;
+    comps = S.fullSrc.comps;
+    traceMark("apply:read-cached");
+  } else {
+    var px = await imaging.getPixels({
+      documentID: d.id,
+      componentSize: 8,
+      colorSpace: "RGB"
+    });
+    var idata = px.imageData;
+    w = idata.width;
+    h = idata.height;
+    comps = idata.components || (idata.hasAlpha ? 4 : 3);
+    src = await imageBytes(idata);
+    S.fullSrc = { id: d.id, w: w, h: h, comps: comps, data: src };
+    S.fullDirty = false;
+  }
+  traceMark("apply:read-done");
+
+  var sc = Math.min(1, LIGHTMAP_MAX / Math.max(w, h));
+  var lw = Math.max(16, Math.round(w * sc));
+  var lh = Math.max(16, Math.round(h * sc));
+  var out = null;
+  var depthLow = null;
+
+  if (S.softMode) {
+    // same algorithm as the preview: a greyscale lighting layer, soft-light
+    // composited (this used to fall through to the ratio path, which is why the
+    // applied picture looked different from the preview)
+    var sPrep = RL.prepare(coreParams(), lw, lh);
+    var sField = S.normals || null;
+    if (!sField && S.depth && S.depthLayerId) {
+      try {
+        var sdres = await imaging.getPixels({
+          documentID: d.id,
+          layerID: S.depthLayerId,
+          targetSize: { width: lw, height: lh },
+          componentSize: 8,
+          colorSpace: "RGB"
+        });
+        var sdid = sdres.imageData;
+        var sdb = await imageBytes(sdid);
+        var sdw = sdid.width;
+        var sdh = sdid.height;
+        var sdc = sdid.components || 3;
+        var sdg = new Uint8Array(sdw * sdh);
+        for (var qi = 0; qi < sdw * sdh; qi++) sdg[qi] = sdb[qi * sdc];
+        sField = depthFieldAt(sdg, sdw, sdh, S.params.relief / 100);
+      } catch (eDepthSoft) {
+        sField = null;
+      }
+    }
+    if (!sField) {
+      sField = RL.fieldFromLuminance(shadingAtMapSize(src, w, h, comps, lw, lh), lw, lh, sPrep);
+    }
+    out = RL.applySoftLight(src, w, h, comps, RL.buildSoftLightMap(RL.fieldDownsample(sField, lw), sPrep), sPrep);
+  }
+
+  // ratio mode with a real normal map: use it. The canvas used to fall through
+  // to the material path here, so the painted result ignored the normals the
+  // preview was built from (that is why the canvas preview felt broken).
+  if (!out && !S.softMode && S.normals) {
+    var nField = RL.fieldDownsample(S.normals, LIGHTMAP_MAX);
+    var nPrep = RL.prepare(coreParams(), nField.w, nField.h);
+    out = RL.applyLightMap(src, w, h, comps, RL.buildLightMapFromNormals(nField, nPrep), nPrep);
+    S.lastBranch = "normals";
+    previewLog("canvas branch=normals " + S.normals.w + "x" + S.normals.h);
+  }
+
+  if (!out && S.depth && S.depthLayerId) {
+    // depth path: the shading comes from the depth layer, so it only
+    // needs to be read at the light-map resolution
+    try {
+      var dres = await imaging.getPixels({
+        documentID: d.id,
+        layerID: S.depthLayerId,
+        targetSize: { width: lw, height: lh },
+        componentSize: 8,
+        colorSpace: "RGB"
+      });
+      var ddat = dres.imageData;
+      var dcomps = ddat.components || 3;
+      var dbytes = await imageBytes(ddat);
+      var gray = grayFromPixels(dbytes, ddat.width, ddat.height, dcomps);
+      if (S.depthInvert) {
+        for (var gi = 0; gi < gray.length; gi++) gray[gi] = 255 - gray[gi];
+      }
+      depthLow = { w: ddat.width, h: ddat.height, data: gray };
+      var field = depthFieldAt(gray, ddat.width, ddat.height, S.params.relief / 100);
+      var dprep = RL.prepare(coreParams(), ddat.width, ddat.height);
+      if (S.params.material <= 0) {
+        out = RL.applyLightMap(src, w, h, comps, RL.buildLightMapFromNormals(field, dprep), dprep);
+      }
+    } catch (de) {
+      out = null;
+    }
+  }
+  if (!out && S.ref && S.refLayerId) {
+    try {
+      var rres = await imaging.getPixels({
+        documentID: d.id,
+        layerID: S.refLayerId,
+        targetSize: { width: lw, height: lh },
+        componentSize: 8,
+        colorSpace: "RGB"
+      });
+      var ridata = rres.imageData;
+      var rcomps = ridata.components || 3;
+      var rbytes = await imageBytes(ridata);
+      var refLow = grayFromPixels(rbytes, ridata.width, ridata.height, rcomps);
+      var lowRef = shadingAtMapSize(src, w, h, comps, lw, lh);
+      var refPrep = RL.prepare(coreParams(), lw, lh);
+      out = RL.applyLightMap(
+        src,
+        w,
+        h,
+        comps,
+        RL.buildLightMapFromShading(lowRef, refLow, lw, lh, refPrep),
+        refPrep
+      );
+    } catch (re) {
+      out = null;
+    }
+  }
+  if (!out && S.params.material > 0) {
+    var matPrep = RL.prepare(coreParams(), lw, lh);
+    var low2 = shadingAtMapSize(src, w, h, comps, lw, lh);
+    var mfield = depthLow
+      ? depthFieldAt(depthLow.data, depthLow.w, depthLow.h, S.params.relief / 100)
+      : RL.fieldFromLuminance(low2, lw, lh, matPrep);
+    var mats = effectiveMaterials(lw, lh, S.params.material / 100);
+    out = RL.applyLightMap(src, w, h, comps, RL.buildMaterialLightMap(mfield, matPrep, mats), matPrep);
+  }
+  if (!out) {
+    var low = shadingAtMapSize(src, w, h, comps, lw, lh);
+    out = RL.renderFromLowRes(src, w, h, comps, low, lw, lh, coreParams());
+  }
+
+  // did the render actually change anything? "nothing shows on the canvas" is
+  // almost always an identity render, so measure it and say so.
+  var changedMean = 0;
+  try {
+    var acc = 0;
+    for (var qi2 = 0; qi2 < out.length; qi2 += comps) {
+      acc += Math.abs(out[qi2] - src[qi2]) + Math.abs(out[qi2 + 1] - src[qi2 + 1]) + Math.abs(out[qi2 + 2] - src[qi2 + 2]);
+    }
+    changedMean = acc / ((out.length / comps) * 3);
+  } catch (eDiff) {}
+  S.lastRenderDelta = changedMean;
+  // do NOT invalidate the full-res cache here: the source is read with this
+  // layer hidden, so our own write does not change it. Invalidating here
+  // defeated the cache entirely (every canvas render re-read 180 MB).
+  // Identical renders are skipped before the expensive putPixels.
+  var outSig = bufferSignature(out);
+  if (S.lastCanvasSig === outSig) {
+    previewLog("canvas skipped (identical)");
+    return;
+  }
+  S.lastCanvasSig = outSig;
+  S.suppressHistoryUntil = Date.now() + 1200;
+  var cp = coreParams();
+  previewLog(
+    (label || "render") + " " + w + "x" + h + " meanΔ=" + changedMean.toFixed(2) +
+      " soft=" + (S.softMode ? 1 : 0) +
+      " az=" + Math.round(S.params.az) + " src=" + Math.round(S.sourceAz) +
+      " inten=" + Math.round(S.params.intensity) +
+      " headZ=" + Math.round(S.params.headZ || 0) +
+      " op=" + (cp.softOpacity || 0) +
+      " subjOnly=" + Math.round(S.params.subjectOnly) +
+      " mask=" + (S.subject ? Math.round((S.subject.coverage || 0) * 100) + "%" : "none") +
+      " normals=" + (S.normals ? 1 : 0) + " depth=" + (S.depth ? 1 : 0) +
+      " mat=" + Math.round(S.params.material)
+  );
+  traceMark("apply:render-done " + w + "x" + h);
+  var opts = {
+    width: w,
+    height: h,
+    components: comps,
+    componentSize: 8,
+    colorSpace: "RGB",
+    chunky: true
+  };
+  if (comps === 4) opts.hasAlpha = true;
+  // PS 28 wants the typed array itself; PS <= 26 want the underlying buffer.
+  var imgData;
+  try {
+    imgData = await imaging.createImageDataFromBuffer(out, opts);
+  } catch (eBuf) {
+    traceMark("apply:buffer-fallback " + errText(eBuf));
+    imgData = await imaging.createImageDataFromBuffer(out.buffer, opts);
+  }
+  traceMark("apply:imgdata");
+  traceMark("apply:put");
+  await imaging.putPixels({
+    documentID: d.id,
+    layerID: layer.id,
+    imageData: imgData,
+    replace: true
+  });
+  traceMark("apply:put-done");
+  try {
+    layer.visible = true;
+  } catch (eShow) {
+    /* not fatal */
+  }
+  try {
+    layer.name = label;
+  } catch (e) {
+    /* renaming is cosmetic */
+  }
+}
+
+/** The layer that shows the live result on the canvas. */
+async function ensurePreviewLayer(d) {
+  var id = S.previewLayerId;
+  if (id) {
+    try {
+      var ls = d.layers;
+      for (var i = 0; i < ls.length; i++) {
+        if (ls[i].id === id) {
+          if (ls[i].mask) {
+            // an old preview layer may carry an inherited mask: drop it and
+            // fall through so a clean one gets made below
+            try {
+              await bp(
+                [{ _obj: "delete", _target: [{ _ref: "layer", _id: id }], _options: { dialogOptions: "dontDisplay" } }],
+                {}
+              );
+            } catch (eOld) {
+              traceMark("preview:delete-old-err " + errText(eOld));
+            }
+            S.previewLayerId = 0;
+            break;
+          }
+          return ls[i];
+        }
+      }
+    } catch (e) {
+      /* fall through and make a new one */
+    }
+  }
+  // A *new empty* layer, not a duplicate: duplicating the selected layer also
+  // duplicates its layer mask, which clipped the canvas preview to the subject
+  // and hid everything outside it (the light shafts live out there).
+  var made = null;
+  try {
+    await bp(
+      [
+        {
+          _obj: "make",
+          _target: [{ _ref: "layer" }],
+          using: { _obj: "layer", name: "Relight 预览" },
+          _options: { dialogOptions: "dontDisplay" }
+        }
+      ],
+      {}
+    );
+    made = d.activeLayers && d.activeLayers[0];
+  } catch (e2) {
+    made = null;
+  }
+  if (!made) throw new Error("无法创建预览图层");
+  S.previewLayerId = made.id;
+  return made;
+}
+
+async function removePreviewLayer(d) {
+  var id = S.previewLayerId;
+  S.previewLayerId = 0;
+  if (!id) return;
+  try {
+    await bp(
+      [{ _obj: "delete", _target: [{ _ref: "layer", _id: id }], _options: { dialogOptions: "dontDisplay" } }],
+      {}
+    );
+  } catch (e) {
+    traceMark("preview:delete-err " + errText(e));
+  }
+}
+
+/** Refresh the on-canvas result (throttled, so dragging does not queue work). */
+function scheduleCanvasPreview(delay) {
+  if (!S.canvasPreview) return;
+  if (S.canvasTimer) clearTimeout(S.canvasTimer);
+  S.canvasTimer = setTimeout(function () {
+    S.canvasTimer = 0;
+    updateCanvasPreview();
+  }, delay || 0);
+}
+
+async function updateCanvasPreview() {
+  if (!S.canvasPreview || S.busy) return;
+  var d = activeDoc();
+  if (!d || !S.src || docBits(d) !== 8) return;
+  S.busy = true;
+  var t0 = Date.now();
+  setStatus("正在更新画布预览…");
+  try {
+    await core.executeAsModal(
+      async function () {
+        var layer = await ensurePreviewLayer(d);
+        if (!layer) throw new Error("预览图层未建立");
+        await renderInto(d, layer, "Relight 预览");
+      },
+      { commandName: "Relight 画布预览" }
+    );
+    S.suppressUntil = Date.now() + 600;
+    if (typeof S.lastRenderDelta === "number" && S.lastRenderDelta < 0.5) {
+      var why = "预览没有产生任何变化";
+      if (Math.abs((S.params.az || 0) - (S.sourceAz || 0)) < 0.5 && Math.abs((S.params.el || 0) - (S.sourceEl || 0)) < 0.5) {
+        why += "：当前灯头角度就是原光角度（拖一下方向盘或改色温再看）";
+      } else if (S.subject && (S.subject.coverage || 0) > 0 && S.params.subjectOnly > 50) {
+        why += "：主体蒙版覆盖 " + Math.round((S.subject.coverage || 0) * 100) + "%，可能没盖到要打光的地方";
+      } else {
+        why += "：检查「强度」与「不透明度」，诊断已写入 relight-preview.log";
+      }
+      setStatus("画布预览已更新，但" + why, "err");
+    } else {
+      setStatus("画布预览已更新 · " + (Date.now() - t0) + " ms（图层「Relight 预览」）", "ok");
+    }
+  } catch (e) {
+    setStatus("画布预览失败：" + errText(e), "err");
+  }
+  S.busy = false;
+  if (S.pendingApply) {
+    S.pendingApply = false;
+    apply();
+  }
+}
+
+/**
+ * One click: fuse the top layer into the picture.
+ *
+ * Workflow it serves: generate a relit version with a model (buzzystar,
+ * Firefly, ComfyUI…), drop it on top of the original as its own layer, then let
+ * this button borrow its lighting and keep the real photo's texture.
+ */
+
+/* ------------------------------------------------------------------ *
+ * ComfyUI: generative relight
+ *
+ * The analytic engine can only re-shade what the photo already contains. For a
+ * picture that was lit in a way the pixels cannot explain (a night scene, a
+ * hazy background) the light has to be *invented* — that is a job for a model.
+ * This bridge posts the current composite plus the panel's prompt to a local
+ * ComfyUI (Qwen-Image-Edit + a relight LoRA), takes the result back, drops it
+ * on its own layer, and then fuses it with the untouched photo.
+ * ------------------------------------------------------------------ */
+
+var COMFY = {
+  host: "http://127.0.0.1:8188",
+  unet: "qwen_image_edit_2509_fp8_e4m3fn.safetensors",
+  clip: "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+  vae: "qwen_image_vae.safetensors",
+  loraRelight: "Qwen-Image-Edit-2509-Relight.safetensors",
+  loraFast: "Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors",
+  steps: 4,
+  cfg: 1.0,
+  maxSide: 1024,
+  timeoutMs: 900000,
+  lastId: null
+};
+
+async function comfyJson(path) {
+  var r = await fetch(COMFY.host + path);
+  if (!r.ok) throw new Error(path + " → HTTP " + r.status);
+  return await r.json();
+}
+
+/** Is a ComfyUI reachable, and what is it? */
+async function comfyPing() {
+  var st = await comfyJson("/system_stats");
+  if (!st || !st.system) throw new Error("ComfyUI 返回异常");
+  return st.system;
+}
+
+/** Hand-built multipart body — UXP has no FormData for binary uploads. */
+function comfyMultipart(png, filename) {
+  var enc = new TextEncoder();
+  var boundary = "----psrelight" + Date.now();
+  var head = enc.encode(
+    "--" + boundary + "\r\n" +
+    'Content-Disposition: form-data; name="image"; filename="' + filename + '"\r\n' +
+    "Content-Type: image/png\r\n\r\n"
+  );
+  var tail = enc.encode("\r\n--" + boundary + "--\r\n");
+  var bytes = new Uint8Array(head.length + png.length + tail.length);
+  bytes.set(head, 0);
+  bytes.set(png, head.length);
+  bytes.set(tail, head.length + png.length);
+  return { boundary: boundary, bytes: bytes };
+}
+
+async function comfyUpload(png, filename) {
+  var mp = comfyMultipart(png, filename);
+  var r = await fetch(COMFY.host + "/upload/image", {
+    method: "POST",
+    headers: { "Content-Type": "multipart/form-data; boundary=" + mp.boundary },
+    body: mp.bytes
+  });
+  if (!r.ok) throw new Error("上传失败 HTTP " + r.status);
+  var j = await r.json();
+  return j.name || filename;
+}
+
+/** Qwen-Image-Edit + relight LoRA, 4 steps through the Lightning accelerator. */
+function comfyGraph(promptText, imageName, w, h) {
+  return {
+    "10": { class_type: "UNETLoader", inputs: { unet_name: COMFY.unet, weight_dtype: "default" } },
+    "11": { class_type: "LoraLoaderModelOnly", inputs: { model: ["10", 0], lora_name: COMFY.loraRelight, strength_model: 1.0 } },
+    "12": { class_type: "LoraLoaderModelOnly", inputs: { model: ["11", 0], lora_name: COMFY.loraFast, strength_model: 1.0 } },
+    "13": { class_type: "ModelSamplingAuraFlow", inputs: { model: ["12", 0], shift: 3.1 } },
+    "20": { class_type: "CLIPLoader", inputs: { clip_name: COMFY.clip, type: "qwen_image" } },
+    "21": { class_type: "VAELoader", inputs: { vae_name: COMFY.vae } },
+    "30": { class_type: "LoadImage", inputs: { image: imageName } },
+    "31": { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["20", 0], prompt: promptText, vae: ["21", 0], image1: ["30", 0] } },
+    "32": { class_type: "TextEncodeQwenImageEditPlus", inputs: { clip: ["20", 0], prompt: "", vae: ["21", 0], image1: ["30", 0] } },
+    "40": { class_type: "EmptySD3LatentImage", inputs: { width: w, height: h, batch_size: 1 } },
+    "50": {
+      class_type: "KSampler",
+      inputs: {
+        model: ["13", 0], seed: Math.floor(Math.random() * 1e9), steps: COMFY.steps, cfg: COMFY.cfg,
+        sampler_name: "euler", scheduler: "simple",
+        positive: ["31", 0], negative: ["32", 0], latent_image: ["40", 0], denoise: 1.0
+      }
+    },
+    "60": { class_type: "VAEDecode", inputs: { samples: ["50", 0], vae: ["21", 0] } },
+    "70": { class_type: "SaveImage", inputs: { images: ["60", 0], filename_prefix: "ps_relight" } }
+  };
+}
+
+/** Submit, wait, and hand back the decoded result image. */
+async function comfyRun(promptText, png, w, h, onStage) {
+  var name = "ps_relight_" + Date.now() + ".png";
+  await onStage("上传到 ComfyUI…");
+  var uploaded = await comfyUpload(png, name);
+
+  await onStage("提交生成任务…");
+  var r = await fetch(COMFY.host + "/prompt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: comfyGraph(promptText, uploaded, w, h), client_id: "ps-relight-panel" })
+  });
+  var submitted = await r.json();
+  if (!submitted.prompt_id) throw new Error("提交失败：" + JSON.stringify(submitted).slice(0, 180));
+  var id = submitted.prompt_id;
+  COMFY.lastId = id;
+
+  var t0 = Date.now();
+  for (;;) {
+    if (Date.now() - t0 > COMFY.timeoutMs) throw new Error("等待 ComfyUI 超时");
+    await comfyWait(2500);
+    var hist = await comfyJson("/history/" + id);
+    if (hist[id]) {
+      var outs = hist[id].outputs || {};
+      var img = null;
+      for (var k in outs) {
+        if (outs[k].images && outs[k].images[0]) img = outs[k].images[0];
+      }
+      if (!img) throw new Error("ComfyUI 没有输出图");
+      await onStage("取回结果…");
+      var url = COMFY.host + "/view?filename=" + encodeURIComponent(img.filename) +
+        "&subfolder=" + encodeURIComponent(img.subfolder || "") +
+        "&type=" + encodeURIComponent(img.type || "output");
+      var resp = await fetch(url);
+      var buf = new Uint8Array(await resp.arrayBuffer());
+      return PNG.decode(buf);
+    }
+    await onStage("生成中… " + Math.round((Date.now() - t0) / 1000) + " 秒");
+  }
+}
+
+function comfyWait(ms) {
+  return new Promise(function (res) {
+    setTimeout(res, ms);
+  });
+}
+
+/** Read the composite at a size the model likes (multiple of 16, <= maxSide). */
+async function readForComfy(d) {
+  var size = docSize(d);
+  var scale = Math.min(1, COMFY.maxSide / Math.max(size.w, size.h));
+  var tw = Math.max(64, Math.round((size.w * scale) / 16) * 16);
+  var th = Math.max(64, Math.round((size.h * scale) / 16) * 16);
+  return await core.executeAsModal(
+    async function () {
+      var px = await imaging.getPixels({ documentID: d.id, targetSize: { width: tw, height: th }, componentSize: 8, colorSpace: "RGB" });
+      var idata = px.imageData;
+      var bytes = await imageBytes(idata);
+      var comps = idata.components || 3;
+      return { w: idata.width, h: idata.height, comps: comps, data: bytes };
+    },
+    { commandName: "Relight 读取本图" }
+  );
+}
+
+/** Put a plain RGB image into a fresh layer. */
+async function writeResultLayer(d, img, label) {
+  var comps = img.comps || 3;
+  return await core.executeAsModal(
+    async function () {
+      await bp(
+        [{ _obj: "make", _target: [{ _ref: "layer" }], _options: { dialogOptions: "dontDisplay" } }],
+        {}
+      );
+      var layer = app.activeDocument.activeLayers[0];
+      var opts = { width: img.w, height: img.h, components: 3, componentSize: 8, colorSpace: "RGB", chunky: true };
+      var data = img.data;
+      if (comps !== 3) {
+        var n = Math.floor(data.length / comps);
+        var rgb = new Uint8Array(n * 3);
+        for (var i = 0; i < n; i++) {
+          rgb[i * 3] = data[i * comps];
+          rgb[i * 3 + 1] = data[i * comps + 1];
+          rgb[i * 3 + 2] = data[i * comps + 2];
+        }
+        data = rgb;
+      }
+      var imageData;
+      try {
+        imageData = await imaging.createImageDataFromBuffer(data, opts);
+      } catch (e) {
+        imageData = await imaging.createImageDataFromBuffer(data.buffer, opts);
+      }
+      await imaging.putPixels({ documentID: d.id, layerID: layer.id, imageData: imageData, replace: true });
+      try {
+        layer.name = label;
+        layer.visible = true;
+      } catch (e2) {
+        /* cosmetic */
+      }
+      return layer;
+    },
+    { commandName: "Relight 写入生成结果" }
+  );
+}
+
+/**
+ * One click: generate a relit version with ComfyUI, then fuse it with the photo.
+ */
+
+
+function stripAlpha(data, comps) {
+  var n = Math.floor(data.length / comps);
+  var out = new Uint8Array(n * 3);
+  for (var i = 0; i < n; i++) {
+    out[i * 3] = data[i * comps];
+    out[i * 3 + 1] = data[i * comps + 1];
+    out[i * 3 + 2] = data[i * comps + 2];
+  }
+  return out;
+}
+
+async function autoFuse() {
+  if (S.busy) {
+    S.pendingApply = true;
+    setStatus("正在处理上一个操作，稍候自动融合…");
+    return;
+  }
+  var d = activeDoc();
+  if (!d) {
+    setStatus("请先打开一个文档", "err");
+    return;
+  }
+  if (docBits(d) !== 8) {
+    setStatus("当前文档是 " + docBits(d) + " 位/通道，请先转为 8 位/通道", "err");
+    return;
+  }
+  var ls;
+  try {
+    ls = d.layers;
+  } catch (e) {
+    setStatus("读取图层失败：" + errText(e), "err");
+    return;
+  }
+  if (!ls || ls.length < 2) {
+    setStatus("需要两个图层：上层放模型生成的重打光图，下层是原图", "err");
+    return;
+  }
+  var ref = ls[0];
+  try {
+    setStatus("正在读取光照参考「" + ref.name + "」…");
+    await loadRefFromLayer(ref);
+    if (!S.ref) throw new Error("参考层读取失败");
+
+    var target = null;
+    try {
+      await core.executeAsModal(
+        async function () {
+          await bp(
+            [
+              {
+                _obj: "duplicate",
+                _target: [{ _ref: "layer", _id: ref.id }],
+                name: "Relight 融合",
+                _options: { dialogOptions: "dontDisplay" }
+              }
+            ],
+            {}
+          );
+          target = app.activeDocument.activeLayers[0];
+        },
+        { commandName: "Relight 融合图层" }
+      );
+    } catch (eDup) {
+      target = null;
+    }
+
+    await apply(target ? { layer: target } : undefined);
+    // apply() names its target "Relight 打光"; the fused one gets its own name.
+    // Renaming a layer needs a modal scope in UXP, hence the extra wrapper.
+    try {
+      await core.executeAsModal(
+        async function () {
+          var result = app.activeDocument.activeLayers[0];
+          if (result) result.name = "Relight 融合";
+        },
+        { commandName: "Relight 命名融合层" }
+      );
+    } catch (e2) {
+      /* cosmetic */
+    }
+    setStatus("已融合：「" + ref.name + "」提供光照，纹理来自原图（参考层已隐藏）", "ok");
+  } catch (e3) {
+    setStatus("自动融合失败：" + errText(e3), "err");
+  }
+}
+
+async function toggleCanvasPreview() {
+  S.canvasPreview = !S.canvasPreview;
+  if (!S.canvasPreview) {
+    var d = activeDoc();
+    if (d) {
+      try {
+        await core.executeAsModal(
+          async function () {
+            await removePreviewLayer(d);
+          },
+          { commandName: "Relight 关闭画布预览" }
+        );
+      } catch (e) {
+        /* cosmetic */
+      }
+    }
+    setStatus("画布预览已关闭", "");
+    return;
+  }
+  await updateCanvasPreview();
+}
+
+async function apply(opts) {
+  if (S.busy) {
+    // A canvas preview is probably still rendering; run this straight after it.
+    S.pendingApply = true;
+    setStatus("正在更新画布预览，完成后自动应用…");
+    return;
+  }
+  if (S.canvasTimer) {
+    clearTimeout(S.canvasTimer);
+    S.canvasTimer = 0;
+  }
+  var d = activeDoc();
+  if (!d) {
+    setStatus("请先打开一个文档", "err");
+    return;
+  }
+  if (!imaging) {
+    setStatus("该版本 Photoshop 不支持 Imaging API", "err");
+    return;
+  }
+  if (docBits(d) !== 8) {
+    setStatus("当前文档是 " + docBits(d) + " 位/通道，请先转为 8 位/通道再应用", "err");
+    return;
+  }
+  var size = docSize(d);
+  if ((size.w * size.h) / 1e6 > MAX_MEGAPIXELS) {
+    setStatus("文档超过 " + MAX_MEGAPIXELS + " 百万像素，超出这个插件能安全处理的范围", "err");
+    return;
+  }
+  S.busy = true;
+  setButtonsEnabled(false);
+  setStatus("正在以 " + size.w + "×" + size.h + " 渲染，请稍候…");
+  var done = false;
+  try {
+    await core.executeAsModal(
+      async function () {
+        if (S.previewLayerId) await removePreviewLayer(d);
+        try {
+          var lsAll = d.layers;
+          for (var li = 0; li < lsAll.length; li++) {
+            var nm = lsAll[li].name || "";
+            if (/Relight 法线|comfy_normals|Relight 预览/i.test(nm) && lsAll[li].visible) {
+              lsAll[li].visible = false;
+            }
+          }
+        } catch (eHideAux) {
+          /* not fatal */
+        }
+        traceMark("apply:stamp");
+        var layer = (opts && opts.layer) || (await stampVisible(d));
+        await renderInto(d, layer, "Relight 打光");
+      },
+      { commandName: "Relight 应用" }
+    );
+    done = true;
+  } catch (e) {
+    setStatus("应用失败：" + errText(e), "err");
+  }
+  S.busy = false;
+  setButtonsEnabled(true);
+  if (done && S.canvasPreview) {
+    S.canvasPreview = false;
+    if (dom.btnCanvas) {
+      dom.btnCanvas.textContent = "画布预览";
+      dom.btnCanvas.className = "btn small";
+    }
+  }
+  if (done) {
+    S.suppressUntil = Date.now() + 1800;
+    setStatus("已生成新图层「Relight 打光」；撤销后可继续调整", "ok");
+  }
+}
+
+async function savePreview() {
+  var d = activeDoc();
+  if (!d || !S.src) return;
+  var size = docSize(d);
+  var w = 1600;
+  var h = Math.round((1600 * size.h) / size.w);
+  if (h > 1600) {
+    h = 1600;
+    w = Math.round((1600 * size.w) / size.h);
+  }
+  setStatus("正在生成 " + w + "×" + h + " 预览…");
+  try {
+    var res = await readPixels(d, w, h);
+    var idata = res.imageData;
+    var comps = idata.components || (idata.hasAlpha ? 4 : 3);
+    var px = await imageBytes(idata);
+    var out = RL.render(px, idata.width, idata.height, comps, coreParams());
+    var bytes = PNG.encode(idata.width, idata.height, packRGB(out, comps), false);
+    var ab = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+
+    var file = await fsLocal.getFileForSaving("relight-preview.png", { types: ["png"] });
+    if (!file) {
+      setStatus("已取消");
+      return;
+    }
+    await file.write(ab, { format: formats.binary });
+    setStatus("已保存 " + file.name, "ok");
+  } catch (e) {
+    setStatus("保存失败：" + errText(e), "err");
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * panel plumbing
+ * ------------------------------------------------------------------ */
+
+function resetParams() {
+  for (var i = 0; i < SLIDERS.length; i++) {
+    var spec = SLIDERS[i];
+    S.params[spec.key] = spec.def;
+  }
+  S.params.az = S.sourceAz;
+  S.params.el = S.sourceEl;
+  paintAllSliders();
+  paintSphere();
+  schedulePreview(0);
+}
+
+function onNotify(evt) {
+  // our own putPixels also raises a history event; ignoring those for a moment
+  // keeps the full-res cache alive (otherwise it was invalidated every render)
+  if (S.suppressHistoryUntil && Date.now() < S.suppressHistoryUntil) return;
+  S.fullDirty = true;
+  var name = evt && evt.event ? String(evt.event) : String(evt);
+  if (name !== "historyStateChanged" && name !== "open" && name !== "close" && name !== "select") return;
+  if (Date.now() < S.suppressUntil) return;
+  if (S.pending) clearTimeout(S.pending);
+  S.pending = setTimeout(function () {
+    S.pending = 0;
+    refreshSource(false);
+  }, 320);
+}
+
+/** Read the version of the build that is actually on disk (not the cached one). */
+async function onDiskVersion() {
+  try {
+    var folder = await uxp.storage.localFileSystem.getPluginFolder();
+    var entry = await folder.getEntry("manifest.json");
+    var text = await entry.read();
+    var m = JSON.parse(text);
+    return (m && m.version) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * UXP keeps the panel's JS from the snapshot taken when the plugin loaded, so a
+ * reload can bring back an older build. Compare what is running with what is on
+ * disk and say so plainly instead of letting the version line lie.
+ */
+async function checkBuildFreshness() {
+  var disk = await onDiskVersion();
+  if (!disk) return;
+  S.diskVersion = disk;
+  if (disk === BUILD) return;
+  setStatus(
+    "面板运行的是 " + BUILD + "，磁盘上已经是 " + disk +
+      " —— 点「重载面板」，若版本不变就关掉面板再打开（或重启 Photoshop）",
+    "err"
+  );
+  traceMark("stale build: running=" + BUILD + " disk=" + disk);
+}
+
+/** Button captions. They live in index.html, but if a DOM update ever wipes
+ *  them the panel becomes unusable — so they are also applied here. */
+var BUTTON_LABELS = {
+  "btn-canvas": "画布预览",
+  "btn-zoom": "放大",
+  "btn-mode": "算法 柔光",
+  "btn-oneclick": "一键人物打光",
+  "btn-usesel": "读蒙版",
+  "btn-adopt": "重接法线/蒙版",
+  "btn-comfy": "算新法线",
+  "btn-more": "更多 ▾",
+  "btn-reload": "重载面板",
+  "btn-subnorm": "法线只算主体",
+  "btn-flipy": "法线 Y 翻转",
+  "btn-hideaux": "隐藏法线层",
+  "btn-fuse": "自动融合（上层当光照）",
+  "btn-prompt": "复制提示词",
+  "btn-clean-comfy": "清理旧法线图",
+  "btn-depth": "用所选图层作为深度图",
+  "btn-depth-clear": "×",
+  "btn-apply": "应用到新图层",
+  "btn-save": "另存预览"
+};
+
+function restoreButtonLabels() {
+  for (var id in BUTTON_LABELS) {
+    if (!Object.prototype.hasOwnProperty.call(BUTTON_LABELS, id)) continue;
+    var b = el(id);
+    if (!b) continue;
+    var cur = String(b.textContent || "").trim();
+    if (cur === "") b.textContent = BUTTON_LABELS[id];
+  }
+}
+
+function setupUi() {
+  restoreButtonLabels();
+  if (S.built) return;
+  S.built = true;
+
+  dom.sliders = el("sliders");
+  dom.preview = el("preview");
+  dom.previewEmpty = el("preview-empty");
+  dom.previewWrap = el("preview-wrap");
+  dom.preview.addEventListener("load", function () {
+    paintLightPin();
+  });
+  dom.lightPin = el("light-pin");
+  dom.previewTag = el("preview-tag");
+  dom.docInfo = el("doc-info");
+  dom.status = el("status");
+  dom.btnApply = el("btn-apply");
+  dom.btnSave = el("btn-save");
+  dom.btnReset = el("btn-reset");
+  dom.btnEstimate = el("btn-estimate");
+  dom.btnAlign = el("btn-align");
+  dom.btnDepth = el("btn-depth");
+  dom.btnDepthClear = el("btn-depth-clear");
+  dom.btnOneClick = el("btn-oneclick");
+  dom.btnMore = el("btn-more");
+  dom.btnNormSize = el("btn-normsize");
+  dom.btnSubNorm = el("btn-subnorm");
+  dom.btnComfy = el("btn-comfy");
+  dom.btnFlipY = el("btn-flipy");
+  dom.btnUseSel = el("btn-usesel");
+  dom.btnAdopt = el("btn-adopt");
+  dom.btnCleanComfy = el("btn-clean-comfy");
+  dom.btnFuse = el("btn-fuse");
+  dom.btnHideAux = el("btn-hideaux");
+  dom.btnReload = el("btn-reload");
+  dom.btnMode = el("btn-mode");
+  dom.moreTools = el("more-tools");
+  dom.promptBox = el("prompt-box");
+  dom.selInfo = el("sel-info");
+  dom.depthInfo = el("depth-info");
+  dom.btnZoom = el("btn-zoom");
+  dom.btnCanvas = el("btn-canvas");
+  dom.btnPrompt = el("btn-prompt");
+
+  if (dom.btnMode) {
+    dom.btnMode.addEventListener("click", function () {
+      S.softMode = !S.softMode;
+      dom.btnMode.textContent = S.softMode ? "算法 柔光" : "算法 倍率";
+      dom.btnMode.className = "btn tiny" + (S.softMode ? " on" : "");
+      scheduleSaveState();
+      renderPreview();
+      // the canvas is a separate render pass: without this it kept the old
+      // algorithm until some other slider forced an update
+      scheduleCanvasPreview(0);
+      if (typeof updateDepthInfo === "function") updateDepthInfo();
+      if (typeof updateSelInfo === "function") updateSelInfo();
+      setStatus(
+        S.softMode
+          ? "算法：柔光（默认，推荐）· 画布预览已同步"
+          : "算法：倍率（更硬，适合静物）· 画布预览已同步"
+      );
+    });
+  }
+  if (dom.btnHideAux) {
+    dom.btnHideAux.addEventListener("click", function () {
+      hideAuxLayers();
+    });
+  }
+  if (dom.btnReload) {
+    dom.btnReload.addEventListener("click", function () {
+      setStatus("正在重新加载面板…");
+      window.__rlPending = 1;
+      // UXP serves the panel's JS from the snapshot it took at plugin load, so
+      // the order matters: force-reload first, then a cache-busted document
+      // load, and only then a plain reload.
+      var tried = 0;
+      try {
+        window.location.reload(true);
+        tried = 1;
+      } catch (e0) {
+        tried = 0;
+      }
+      if (!tried) {
+        try {
+          window.location.replace("index.html?bust=" + Date.now());
+        } catch (e1) {
+          try {
+            window.location.reload();
+          } catch (e2) {
+            /* nothing left to try */
+          }
+        }
+      }
+      setTimeout(function () {
+        if (window.__rlPending) {
+          try {
+            window.location.reload();
+          } catch (e3) {
+            /* ignore */
+          }
+        }
+      }, 800);
+      setTimeout(function () {
+        if (window.__rlPending) {
+          window.__rlPending = 0;
+          var msg = "热重载没换到新代码 —— 关掉这个面板再打开（或退出 Photoshop 重开）";
+          if (S.diskVersion && S.diskVersion !== BUILD) {
+            msg = "运行 " + BUILD + "，磁盘 " + S.diskVersion + "：请关掉面板再打开，或退出 Photoshop 重开";
+          }
+          setStatus(msg, "err");
+        }
+      }, 2600);
+    });
+  }
+  if (dom.btnOneClick) {
+    dom.btnOneClick.addEventListener("click", function () {
+      if (!S.src) {
+        setStatus("请先打开一个文档", "err");
+        return;
+      }
+      oneClickPortrait();
+    });
+  }
+  if (dom.btnMore && dom.moreTools) {
+    dom.btnMore.addEventListener("click", function () {
+      var open = dom.moreTools.style.display !== "none";
+      dom.moreTools.style.display = open ? "none" : "block";
+      dom.btnMore.textContent = open ? "更多 ▾" : "收起 ▴";
+      setStatus(open ? "更多工具已收起" : "更多工具已展开（法线尺寸、Y 翻转、隐藏法线层…）");
+    });
+  }
+  if (dom.btnNormSize) {
+    dom.btnNormSize.textContent = "法线尺寸 " + (S.comfyExport || 2048);
+    dom.btnNormSize.addEventListener("click", function () {
+      var sizes = [4096, 3072, 2048, 1536, 1024];
+      var idx = sizes.indexOf(S.comfyExport || 2048);
+      S.comfyExport = sizes[(idx + 1) % sizes.length];
+      dom.btnNormSize.textContent = "法线尺寸 " + S.comfyExport;
+      setStatus("取法线的图尺寸改为 " + S.comfyExport + "（只影响法线精度与算力，成片始终是全分辨率）", "ok");
+    });
+  }
+  if (dom.btnSubNorm) {
+    dom.btnSubNorm.addEventListener("click", function () {
+      toggleSubjectNormals();
+    });
+  }
+  if (dom.btnComfy) {
+    dom.btnComfy.addEventListener("click", function () {
+    if ((S.normals || S.depth) && !S.comfyForce) {
+      S.comfyForce = true;
+      setStatus("已经有法线了；确实要重算就再点一次「算新法线」");
+      return;
+    }
+    S.comfyForce = false;
+      computeNormalsWithComfy();
+    });
+  }
+  if (dom.btnFlipY) {
+    dom.btnFlipY.addEventListener("click", function () {
+      toggleNormalY();
+    });
+  }
+  if (dom.btnCleanComfy) {
+    dom.btnCleanComfy.addEventListener("click", function () {
+      cleanComfyNormals(1);
+    });
+  }
+  if (dom.btnAdopt) {
+    dom.btnAdopt.addEventListener("click", async function () {
+      setStatus("正在重新读取文档里的法线与蒙版…");
+      try {
+        var got = await adoptDocumentAssets(true);
+        renderPreview();
+        setStatus(
+          got
+            ? "已接上：" + (S.normals ? "法线" : S.depth ? "深度" : "（无）") + (S.subject ? " + 图层蒙版" : "")
+            : "没找到法线图层或图层蒙版 —— 法线图层名建议叫「Relight 法线」，蒙版请用「添加图层蒙版」",
+          got ? undefined : "err"
+        );
+      } catch (e) {
+        setStatus("重新读取失败：" + errText(e), "err");
+      }
+    });
+  }
+  if (dom.btnUseSel) {
+    dom.btnUseSel.addEventListener("click", function () {
+      if (!S.src) {
+        setStatus("请先打开一个文档", "err");
+        return;
+      }
+      useSelectionAsSubject();
+    });
+  }
+  if (dom.btnFuse) {
+    dom.btnFuse.addEventListener("click", function () {
+      autoFuse();
+    });
+  }
+  if (dom.btnPrompt) {
+    dom.btnPrompt.addEventListener("click", function () {
+      copyPrompt();
+    });
+  }
+  if (dom.btnCanvas) {
+    dom.btnCanvas.textContent = S.canvasPreview ? "画布预览 开" : "画布预览";
+    dom.btnCanvas.className = "btn tiny strong" + (S.canvasPreview ? " on" : "");
+    dom.btnCanvas.className = "btn small" + (S.canvasPreview ? " on" : "");
+  }
+
+  for (var i = 0; i < SLIDERS.length; i++) S.params[SLIDERS[i].key] = SLIDERS[i].def;
+
+  if (!dom.lightFine) dom.lightFine = el("light-fine");
+  buildSliders();
+  paintAllSliders();
+  paintSphere();
+  attachSphere();
+
+  dom.preview.style.display = "none";
+  dom.previewTag.style.display = "none";
+
+  dom.btnApply.addEventListener("click", function () {
+    apply();
+  });
+  dom.btnSave.addEventListener("click", function () {
+    savePreview();
+  });
+  dom.btnReset.addEventListener("click", function () {
+    resetParams();
+    setStatus("参数已重置为默认值");
+  });
+  dom.btnDepth.addEventListener("click", function () {
+    loadDepthFromLayer();
+  });
+  dom.btnDepthClear.addEventListener("click", function () {
+    clearDepth();
+  });
+  dom.depthInfo.addEventListener("click", function () {
+    toggleDepthInvert();
+  });
+  dom.btnAlign.addEventListener("click", function () {
+    // The estimate is only a guess; let the user point at where the light
+    // really came from. Setting the source equal to the current direction makes
+    // the preview identical to the picture, so it can be matched by eye.
+    S.sourceAz = Math.round(S.params.az);
+    S.sourceEl = Math.round(S.params.el);
+    schedulePreview(0);
+    setStatus("原光向已对齐到 " + S.sourceAz + "° / " + S.sourceEl + "°（此时画面应等于原图）");
+  });
+  dom.btnEstimate.addEventListener("click", function () {
+    if (!S.src) return;
+    estimateSource();
+    schedulePreview(0);
+    setStatus("已按画面重新估算原光向：" + Math.round(S.sourceAz) + "° / " + Math.round(S.sourceEl) + "°");
+  });
+
+  // click / drag on the picture to say where the light comes from
+  var lightDrag = false;
+  /**
+   * A click on the picture only moves the lamp. Direction is a separate thing
+   * (the sun on the ring), so clicking must not silently re-aim the light.
+   */
+  function setLightFromEvent(e, alsoAim) {
+    var x = pointerX(e);
+    var y = pointerY(e);
+    if (x === null || y === null) return;
+    var d = lightFromImagePoint(x, y);
+    if (!d) return;
+    if (alsoAim) {
+      S.sourceAz = d.az;
+      S.sourceEl = d.el;
+      S.params.az = d.az;
+      S.params.el = d.el;
+      paintSlider(ctl.az);
+      paintSlider(ctl.el);
+    }
+    // the pin keeps its true position, even outside the picture: beams start there
+    S.lightX = clamp(d.rawX, -0.6, 1.6);
+    S.lightY = clamp(d.rawY, -0.6, 1.6);
+    if (typeof S.lightX0 !== "number") {
+      S.lightX0 = S.lightX;
+      S.lightY0 = S.lightY;
+    }
+    paintSphere();
+    scheduleSaveState();
+    onParamChange("az", alsoAim ? false : true);
+    var outside = S.lightX < 0 || S.lightX > 1 || S.lightY < 0 || S.lightY > 1;
+    setStatus(
+      "光源放在 " + Math.round(S.lightX * 100) + "% / " + Math.round(S.lightY * 100) + "%" +
+        (outside ? "（画外，光柱从这里射入）" : "") +
+        " · 拖着光环上的太阳转方向"
+    );
+  }
+
+  var dialNode = null; // aiming moved to the picture; keep the block inert
+  if (dialNode) {
+    var dialDrag = false;
+    function setFromDial(e) {
+      var px = pointerX(e);
+      var py = pointerY(e);
+      if (px === null || py === null) return;
+      var r = dialNode.getBoundingClientRect();
+      if (!r || !r.width) return;
+      var cx = r.left + r.width / 2;
+      var cy = r.top + r.height / 2;
+      var dx = px - cx;
+      var dy = py - cy;
+      var rad47 = 47;
+      var len = Math.sqrt(dx * dx + dy * dy);
+      if (len > rad47) {
+        dx = (dx / len) * rad47;
+        dy = (dy / len) * rad47;
+        len = rad47;
+      }
+      var el = Math.round((Math.acos(Math.min(1, len / rad47)) * 180) / Math.PI);
+      var az = Math.round((Math.atan2(dx, -dy) * 180) / Math.PI);
+      az = ((az % 360) + 360) % 360;
+      if (az === S.params.az && el === S.params.el) return;
+      S.params.az = az;
+      S.params.el = clamp(el, 0, 90);
+      paintSlider(ctl.az);
+      paintSlider(ctl.el);
+      paintDial();
+      onParamChange("az", false);
+    }
+    dialNode.addEventListener("pointerdown", function (e) {
+      dialDrag = true;
+      document.addEventListener("pointermove", function onDialMove(ev) {
+        if (dialDrag) setFromDial(ev);
+      });
+      document.addEventListener("pointerup", function onDialUp(ev) {
+        if (!dialDrag) return;
+        dialDrag = false;
+        setFromDial(ev);
+        onParamChange("az", true);
+      });
+      setFromDial(e);
+      if (e.preventDefault) e.preventDefault();
+    });
+  }
+
+  /**
+   * The picture is the light control:
+   *   click            → drop the lamp here (inside or outside the frame)
+   *   drag             → aim the lamp: the cone follows the pointer
+   * The dial was removed because reading an angle off a knob is harder than
+   * pointing at where the light should go.
+   */
+  /**
+   * The picture is the light control:
+   *   click            → drop the lamp here (inside or outside the frame)
+   *   grab the pin     → spin it: the azimuth follows the hand 1:1
+   *   drag elsewhere   → place the lamp there and aim it from the pointer
+   */
+  /**
+   * Dragging on the picture is a "scrub" control, not a pointing gesture:
+   *   click           → drop the lamp here
+   *   drag sideways   → turn the lamp (0.7° per pixel, no jump, no grabbing)
+   *   drag up/down    → tilt the lamp (0.35° per pixel)
+   *
+   * While dragging only the cone and the numbers are repainted; the picture is
+   * re-rendered at most every 90 ms, which is what removed the stutter.
+   */
+  /**
+   * The ring is the light control: a dotted circle around the subject with a
+   * "sun" you drag. Grabbing the sun turns the light 1:1 with your hand — no
+   * jump at the start, no grabbing a tiny target, and while dragging only the
+   * ring and the cone are repainted (the photo re-renders at most every 90 ms),
+   * which is what makes it feel smooth.
+   *
+   * Clicking anywhere else still drops the lamp there (position ≠ direction).
+   */
+  (dom.previewWrap || dom.preview).addEventListener("pointerdown", function (e) {
+    if (!S.src) return;
+    var px0 = pointerX(e);
+    var py0 = pointerY(e);
+    var r0 = dom.preview.getBoundingClientRect();
+    if (!r0 || !r0.width) return;
+    var wr0 = dom.previewWrap ? dom.previewWrap.getBoundingClientRect() : r0;
+    var ring = aimRingGeom(r0, wr0);
+    var ringX = r0.left + ring.cxN * r0.width;
+    var ringY = r0.top + ring.cyN * r0.height;
+    var a0rad = ((S.params.az + 180) * Math.PI) / 180;
+    var dotX = ringX + Math.sin(a0rad) * ring.r;
+    var dotY = ringY - Math.cos(a0rad) * ring.r;
+    var spin = Math.sqrt(Math.pow(px0 - dotX, 2) + Math.pow(py0 - dotY, 2)) <= 30;
+    lightDrag = true;
+    S.dragging = true;
+    // pick the tier once: half resolution only if the last *full* render was slow
+    S.dragFast = !!(S.bigDoc && (S.lastFullMs || S.lastMs || 0) > 90);
+    var az0 = S.params.az;
+    var lastAngle = Math.atan2(px0 - ringX, -(py0 - ringY));
+    var turned = 0; // accumulated turn in radians, unwrapped
+    var previewAt = 0;
+    var startEvent = e;
+
+    function onMoveEv(ev) {
+      if (!lightDrag || !spin) return;
+      var px = pointerX(ev);
+      var py = pointerY(ev);
+      if (px === null || py === null) return;
+      var a1 = Math.atan2(px - ringX, -(py - ringY));
+      // unwrap: crossing the ±180° seam must not flip the light to the other side
+      var step = a1 - lastAngle;
+      while (step > Math.PI) step -= Math.PI * 2;
+      while (step < -Math.PI) step += Math.PI * 2;
+      lastAngle = a1;
+      turned += step;
+      var aim = ((az0 + 180 + (turned * 180) / Math.PI) % 360 + 360) % 360;
+      var az = Math.round((aim + 180) % 360);
+      if (az === S.params.az) return;
+      S.params.az = az;
+      paintSlider(ctl.az);
+      paintDirPad();
+      var now = Date.now();
+      if (now - previewAt > 90) {
+        previewAt = now;
+        onParamChange("az", false);
+      }
+    }
+    function up() {
+      if (!lightDrag) return;
+      lightDrag = false;
+      S.dragging = false;
+      S.fastDrag = false;
+      document.removeEventListener("pointermove", onMoveEv);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+      if (spin) {
+        onParamChange("az", true);
+        setStatus("光从 " + Math.round(S.params.az) + "° 来（拖着太阳绕圈，点图可换灯的位置）");
+      } else {
+        setLightFromEvent(startEvent);
+      }
+    }
+    document.addEventListener("pointermove", onMoveEv);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+    if (e.preventDefault) e.preventDefault();
+  });
+
+  // the tag toggles before/after instead of stealing the drag gesture
+  if (dom.btnCanvas) {
+    dom.btnCanvas.addEventListener("click", function () {
+      if (!S.src) {
+        setStatus("请先打开一个文档", "err");
+        return;
+      }
+      toggleCanvasPreview();
+    });
+  }
+  if (dom.btnZoom) {
+    dom.btnZoom.addEventListener("click", function () {
+      setZoom(!S.zoomed);
+    });
+  }
+
+  dom.previewTag.addEventListener("click", function () {
+    if (!S.beforeURL) return;
+    S.showBefore = !S.showBefore;
+    dom.preview.src = S.showBefore ? S.beforeURL : S.afterURL;
+    dom.previewTag.textContent = S.showBefore ? "看打光后" : "对比原图";
+    dom.previewTag.className = "preview-tag" + (S.showBefore ? " on" : "");
+  });
+
+  if (!imaging) setStatus("该版本 Photoshop 不支持 Imaging API（需要 24.4 及以上）", "err");
+  else setStatus("就绪");
+}
+
+/**
+ * Poll for document changes.
+ *
+ * UXP does not deliver the "open" notification reliably when a file is opened
+ * while the panel is already up, so the panel watches the active document id
+ * (cheaply) and refreshes when it changes.
+ */
+function maybeAdoptDroppedNormal(d) {
+  if (!S.awaitingNormalLayer || !d) return;
+  var ls = null;
+  try {
+    ls = d.layers;
+  } catch (e) {
+    return;
+  }
+  if (!ls || ls.length < 2) return;
+  var top = ls[0];
+  var name = (top && top.name) || "";
+  if (/^背景$|^Background$/i.test(name) || /Relight/.test(name)) return;
+  S.awaitingNormalLayer = false;
+  setStatus("检测到新图层「" + name + "」，正在当作法线使用…");
+  loadDepthFromLayer();
+}
+
+function startDocWatch() {
+  if (S.watchTimer) return;
+  S.watchTimer = setInterval(function () {
+    // never follow a document that a long operation opened behind our back
+    if (S.busy || S.suppressWatch) return;
+    var d = activeDoc();
+    maybeAdoptDroppedNormal(d);
+    // while there is no subject mask yet, keep looking for a layer mask the user
+    // adds after the panel loaded (cheap: one small read every ~6 s)
+    if (!S.subject && !S.autoSelBusy) {
+      S.watchTick = (S.watchTick || 0) + 1;
+      if (S.watchTick % 5 === 0) autoAdoptSelection(d);
+    }
+    // pick up a self-test request while the panel is already open
+    S.testTick = (S.testTick || 0) + 1;
+    if (!S.busy && !S.selfTesting && S.testTick % 5 === 0) {
+      S.selfTesting = true;
+      runSelfTestIfAsked().then(function () {
+        S.selfTesting = false;
+      }, function () {
+        S.selfTesting = false;
+      });
+    }
+    var key = "";
+    if (d) {
+      var size = docSize(d);
+      key = d.id + ":" + size.w + "x" + size.h;
+    }
+    if (key !== S.docKey) {
+      S.docKey = key;
+      refreshSource(true);
+    }
+  }, 1200);
+}
+
+function stopDocWatch() {
+  if (!S.watchTimer) return;
+  clearInterval(S.watchTimer);
+  S.watchTimer = 0;
+}
+
+function addNotifications() {
+  if (S.listening) return;
+  try {
+    action.addNotificationListener(
+      [{ event: "historyStateChanged" }, { event: "open" }, { event: "close" }, { event: "select" }],
+      onNotify
+    );
+    S.listening = true;
+  } catch (e) {
+    /* notifications are a nicety, not a requirement */
+  }
+}
+
+function removeNotifications() {
+  if (!S.listening) return;
+  try {
+    action.removeNotificationListener(
+      [{ event: "historyStateChanged" }, { event: "open" }, { event: "close" }, { event: "select" }],
+      onNotify
+    );
+  } catch (e) {
+    /* ignore */
+  }
+  S.listening = false;
+}
+
+function onShow() {
+  setupUi();
+  addNotifications();
+  startDocWatch();
+  cleanTempFiles({});
+  refreshSource(true);
+  checkBuildFreshness();
+  setTimeout(function () {
+    runSelfTestIfAsked();
+  }, 1200);
+}
+
+function onHide() {
+  removeNotifications();
+  stopDocWatch();
+  if (S.timer) {
+    clearTimeout(S.timer);
+    S.timer = 0;
+  }
+  if (S.pending) {
+    clearTimeout(S.pending);
+    S.pending = 0;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * entry point
+ * ------------------------------------------------------------------ */
+
+require("uxp").entrypoints.setup({
+  panels: {
+    "relight.panel": {
+      show: function () {
+        onShow();
+      },
+      hide: function () {
+        onHide();
+      },
+      destroy: function () {
+        onHide();
+      }
+    }
+  }
+});

@@ -1,0 +1,87 @@
+{
+  "id": "com.dsh.relight",
+  "name": "Relight 重新打光",
+  "version": "2.69.0",
+  "main": "index.html",
+  "manifestVersion": 6,
+  "host": {
+    "app": "PS",
+    "minVersion": "24.4.0",
+    "data": {
+      "apiVersion": 2,
+      "loadEvent": "startup"
+    }
+  },
+  "requiredPermissions": {
+    "localFileSystem": "plugin",
+    "clipboard": "readAndWrite",
+    "network": {
+      "domains": "all"
+    }
+  },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "relight.panel",
+      "label": {
+        "default": "Relight 重新打光"
+      },
+      "minimumSize": {
+        "width": 320,
+        "height": 620
+      },
+      "maximumSize": {
+        "width": 640,
+        "height": 1600
+      },
+      "preferredDockedSize": {
+        "width": 360,
+        "height": 820
+      },
+      "preferredFloatingSize": {
+        "width": 360,
+        "height": 820
+      },
+      "icons": [
+        {
+          "width": 23,
+          "height": 23,
+          "path": "icons/panel.png",
+          "scale": [
+            1,
+            2
+          ],
+          "theme": [
+            "darkest",
+            "dark",
+            "medium",
+            "lightest",
+            "light"
+          ]
+        }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "width": 48,
+      "height": 48,
+      "path": "icons/icon-128.png",
+      "scale": [
+        1,
+        2
+      ],
+      "theme": [
+        "darkest",
+        "dark",
+        "medium",
+        "lightest",
+        "light",
+        "all"
+      ],
+      "species": [
+        "pluginList"
+      ]
+    }
+  ]
+}

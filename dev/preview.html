@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../relight-plugin/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <div class="head">
+        <div class="head-title">
+          <span class="dot"></span>
+          <span>Relight</span>
+          <span class="head-sub">重新打光</span>
+        </div>
+        <div class="doc-info" id="doc-info">未打开文档</div>
+      </div>
+
+      <div class="preview-dock">
+        <div class="card preview-card">
+          <div class="card-head">
+            <span class="sec-title">预览</span>
+            <button id="btn-canvas" class="btn tiny strong" type="button" disabled>画布预览</button>
+            <button id="btn-zoom" class="btn tiny" type="button">放大</button>
+          </div>
+          <div class="preview-wrap" id="preview-wrap">
+            <img id="preview" class="preview" alt="" />
+            <div class="preview-empty" id="preview-empty">
+              <div class="pe-title">没有可预览的文档</div>
+              <div class="pe-sub">在 Photoshop 中打开一张图片</div>
+            </div>
+            <svg id="beam-overlay" class="beam-overlay">
+              <polygon id="beam-shape" class="beam-shape" points="0,0 0,0 0,0" />
+              <circle id="aim-ring" class="aim-ring" cx="0" cy="0" r="0" />
+              <circle id="aim-dot" class="aim-dot" cx="0" cy="0" r="9" />
+            </svg>
+            <div class="light-pin" id="light-pin"></div>
+            <div class="stage-hint">拖光环上的太阳转光 · 点图放灯</div>
+            <div class="preview-tag" id="preview-tag">对比原图</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="scroll">
+        <div class="card light-card">
+          <div class="card-head">
+            <span class="sec-title">光照方向</span>
+            <span class="sec-hint">拖太阳转光</span>
+          </div>
+          <div class="lightbox">
+            <div class="dial-note" id="ro-src">原光方向 —</div>
+            <div class="light-fine" id="light-fine"></div>
+          </div>
+        </div>
+
+        <div class="card params-card">
+          <div class="card-head">
+            <span class="sec-title">参数</span>
+            <button id="btn-mode" class="btn tiny on" type="button">算法 柔光</button>
+          </div>
+          <div class="sliders" id="sliders"></div>
+        </div>
+
+        <div class="card tools-card">
+          <div class="card-head">
+            <span class="sec-title">图层工具</span>
+            <span class="sec-hint">上层模型图 + 下层原图</span>
+          </div>
+          <div class="toolrow">
+            <button id="btn-oneclick" class="btn small strong wide" disabled>一键人物打光</button>
+          </div>
+          <div class="toolrow">
+            <button id="btn-usesel" class="btn small" disabled>读蒙版</button>
+            <button id="btn-adopt" class="btn small" disabled>重接法线/蒙版</button>
+            <button id="btn-comfy" class="btn small strong" disabled>算新法线</button>
+          </div>
+          <div class="toolrow">
+            <button id="btn-more" class="btn small ghost auto" type="button">更多 ▾</button>
+            <button id="btn-reload" class="btn small" type="button">重载面板</button>
+          </div>
+          <div id="more-tools" style="display:none">
+          <div class="toolrow">
+            <button id="btn-subnorm" class="btn small" disabled>法线只算主体</button>
+            <button id="btn-flipy" class="btn small" disabled>法线 Y 翻转</button>
+            <button id="btn-normsize" class="btn small" disabled>法线尺寸 2048</button>
+            <button id="btn-hideaux" class="btn small" disabled>隐藏法线层</button>
+          </div>
+          <div class="toolrow">
+            <button id="btn-fuse" class="btn small strong" disabled>自动融合（上层当光照）</button>
+            <button id="btn-prompt" class="btn small" disabled>复制提示词</button>
+          </div>
+          <div class="toolhint" id="sel-info">主体蒙版：未使用 · 选择→主体 → 点「添加图层蒙版」→ 读蒙版</div>
+          <div class="toolrow">
+            <button id="btn-clean-comfy" class="btn small" type="button">清理旧法线图</button>
+          </div>
+          <div class="toolrow">
+            <button id="btn-depth" class="btn small" disabled>用所选图层作为深度图</button>
+            <button id="btn-depth-clear" class="btn small ghost">×</button>
+          </div>
+          <div class="toolhint" id="depth-info">深度：未载入 · ①滤镜→神经滤镜→深度模糊 出深度图 ②选中它 ③点上面</div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="footer">
+        <textarea id="prompt-box" class="prompt-box" readonly></textarea>
+        <div class="actions">
+          <button id="btn-apply" class="btn primary" disabled>应用到新图层</button>
+          <button id="btn-save" class="btn" disabled>另存预览</button>
+        </div>
+        <div class="actions sub">
+          <button id="btn-align" class="btn link" disabled>对齐原光向</button>
+          <button id="btn-estimate" class="btn link" disabled>重新估算</button>
+          <button id="btn-reset" class="btn link" disabled>重置</button>
+        </div>
+        <div class="status" id="status">就绪</div>
+      </div>
+    </div>
+
+    <style>
+      /* the panel is exactly this box inside Photoshop */
+      html, body { width: 360px; height: 820px; }
+    </style>
+    <script>
+      (function () {
+        window.__NO_DOC = false;
+        var W = 420, H = 315;
+        function makeImage(w, h) {
+          var d = new Uint8Array(w * h * 3);
+          for (var y = 0; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+              var p = (y * w + x) * 3;
+              var u = x / w, v = y / h;
+              var dx = u - 0.46, dy = v - 0.52;
+              var r = Math.sqrt(dx * dx + dy * dy);
+              var base = 46 + 18 * (1 - v);
+              var c = base;
+              if (r < 0.26) {
+                var k = 1 - r / 0.26;
+                c = base + 150 * k * (0.35 + 0.65 * (1 - u));
+              }
+              d[p] = Math.min(255, c * 1.02);
+              d[p + 1] = Math.min(255, c * 0.99);
+              d[p + 2] = Math.min(255, c * 0.9);
+            }
+          }
+          return d;
+        }
+        var layer = { id: 11, name: "背景", visible: true };
+        var doc = {
+          id: 1, width: 1400, height: 2100, mode: "RGBColor", bitsPerChannel: 8,
+          layers: [layer], activeLayers: [layer], name: "subject.png"
+        };
+        var imaging = {
+          getPixels: function (o) {
+            var w = o.targetSize ? o.targetSize.width : W;
+            var h = o.targetSize ? o.targetSize.height : H;
+            return Promise.resolve({ imageData: { width: w, height: h, components: 3, data: makeImage(w, h) } });
+          },
+          createImageDataFromBuffer: function (buf, o) { return Promise.resolve({ buffer: buf }); },
+          putPixels: function () { return Promise.resolve(); }
+        };
+        window.UXP = {
+          storage: {
+            localFileSystem: { getFileForSaving: function () {}, getPluginFolder: function () {}, getDataFolder: function () {} },
+            formats: {}
+          },
+          entrypoints: { setup: function (cfg) { window.__panelSetup = cfg; } }
+        };
+        window.PS = {
+          app: { activeDocument: window.__NO_DOC ? null : doc, version: "28.0.0" },
+          core: { executeAsModal: function (fn) { return Promise.resolve(fn()); } },
+          action: {
+            batchPlay: function () { return Promise.resolve([{ numberOfLayers: 1 }]); },
+            addNotificationListener: function () {},
+            removeNotificationListener: function () {}
+          },
+          imaging: imaging
+        };
+        window.require = function (m) {
+          if (m === "uxp") return window.UXP;
+          if (m === "photoshop") return window.PS;
+          if (m === "./js/core.js") return window.RelightCore;
+          if (m === "./js/png.js") return window.RelightPNG;
+          if (m === "./js/comfy.js") {
+            return {
+              defaultWorkflow: function () { return {}; },
+              detectBackend: function () { return Promise.resolve("moge"); },
+              buildWorkflow: function () { return {}; },
+              objectInfo: function () { return Promise.resolve({}); },
+              uploadImage: function () { return Promise.resolve("x.png"); },
+              queuePrompt: function () { return Promise.resolve("pid"); },
+              waitForPrompt: function () { return Promise.resolve({ filename: "a.png" }); },
+              fetchImage: function () { return Promise.resolve(new Uint8Array()); }
+            };
+          }
+          throw new Error("preview stub has no module " + m);
+        };
+      })();
+    </script>
+    <script src="../relight-plugin/js/core.js"></script>
+    <script src="../relight-plugin/js/png.js"></script>
+    <script src="../relight-plugin/main.js"></script>
+      <script>window.__panelSetup && window.__panelSetup.panels["relight.panel"].show();</script>
+  </body>
+</html>

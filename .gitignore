@@ -1,0 +1,8 @@
+# 打包产物
+*.zip
+# 本地测试素材（个人照片，不入库）
+demo/
+.work/
+# 依赖与系统文件
+node_modules/
+.DS_Store
