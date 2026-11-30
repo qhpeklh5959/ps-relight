@@ -118,4 +118,5 @@ node dev/make-preview.cjs   # 生成 dev/preview.html，可在浏览器里看面
 - **2.60.0** 面板内自检：逐滑杆跑真实渲染并写出哪些滑杆无效
 - **2.45.0** 版本号与 manifest 强一致（此前版本号长期未更新）
 
-完整的逐版记录（157 节，含每次改动的实测数据）在 [docs/history.md](docs/history.md)。
+完整的逐版记录在 [docs/history.md](docs/history.md)；
+规划中的功能（按景深把前景投影投到后景上等）在 [docs/roadmap.md](docs/roadmap.md)。
