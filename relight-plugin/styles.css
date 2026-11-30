@@ -832,9 +832,12 @@ body {
 
 /* 光照方向球：让"灯在哪、朝哪打"变成一个看得见的球面 */
 .sphere-row {
+  /* stack: the ball on top, the two read-outs underneath. A side-by-side row
+     overflowed the narrow panel and the depth read-out was clipped. */
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   padding: 6px 0 8px;
 }
 
@@ -850,8 +853,8 @@ body {
 
 .sphere-read {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  gap: 6px;
   font-variant-numeric: tabular-nums;
   color: #aab2c0;
   font-size: 11.5px;
