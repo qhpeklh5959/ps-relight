@@ -1135,6 +1135,13 @@
     var hpx = hvec[0];
     var hpy = hvec[1];
     var hpz = hvec[2];
+    var h0vec = prep.H0 || hvec;
+    var h0x = h0vec[0];
+    var h0y = h0vec[1];
+    var h0z = h0vec[2];
+    // tighter, brighter highlight: the old ^16 with 0.55 amp read as a grey veil
+    var specExp = 16 + 80 * prepSpec;
+    var specAmp = 1.8;
     var b = new Float32Array(n);
     var sx = field.sx;
     var sy = field.sy;
@@ -1164,14 +1171,17 @@
         var spec = 0;
         if (prepSpec > 0) {
           var nlen2 = Math.sqrt(sx[i] * sx[i] + sy[i] * sy[i] + 1);
-          var hdot = (sx[i] * hpx + sy[i] * hpy + hpz) / nlen2;
-          if (hdot > 0) {
-            hdot *= hdot;
-            hdot *= hdot;
-            hdot *= hdot;
-            hdot *= hdot;
-            spec = hdot * prepSpec * 0.55;
-          }
+          var nX = sx[i] / nlen2;
+          var nY = sy[i] / nlen2;
+          var nZ = 1 / nlen2;
+          // 新旧高光之差：目标光==原光时严格为 0（恒等），挪光时才有反光
+          var hdNew = nX * hpx + nY * hpy + nZ * hpz;
+          var hdOld = nX * h0x + nY * h0y + nZ * h0z;
+          var pNew = hdNew > 0 ? Math.pow(hdNew, specExp) : 0;
+          var pOld = hdOld > 0 ? Math.pow(hdOld, specExp) : 0;
+          // 菲涅尔：掠射角更亮，看起来才像表面反光而不是糊一层白
+          var fres = 0.35 + 0.65 * Math.pow(1 - Math.max(0, nZ), 3);
+          spec = (pNew - pOld) * prepSpec * specAmp * fres;
         }
         var t = 6.0 * gain * inten * (lam[i] - lam0[i]);
         var softLayer = 0.5 + 0.5 * (t / (1 + Math.abs(t))) + spec;
@@ -1749,8 +1759,12 @@
             gate = 0.06 + 0.94 * gt * gt * (3 - 2 * gt);
           }
         }
-        var reach2 = (0.38 + 1.5 * prep.softW) * Math.min(w, h);
-        var far = 1 / (1 + (gl * gl) / (reach2 * reach2) * 0.65);
+        // radial falloff: the ratio itself only depends on direction, so without
+        // an explicit distance term 倍率 looked flat ("光发飘"). The old 0.65
+        // softening barely moved it either.
+        var reach2 = (0.30 + 1.15 * prep.softW) * Math.min(w, h);
+        var dr2 = (gl * gl) / (reach2 * reach2);
+        var far = 1 / (1 + dr2 * dr2 * 0.55 + dr2 * 0.85);
         // gate the *change*, not the denominator: gating the light itself pushed
         // r below the clamp and every cone angle looked identical
         r = 1 + (r - 1) * gate * far;
