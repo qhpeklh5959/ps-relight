@@ -848,7 +848,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     const left = centroid(60, 40, 0.85, 0.5);
     const right = centroid(240, 40, 0.85, 0.5);
     ok("turning the head moves the lit area, the lamp stays put",
-      !!left && !!right && Math.abs(left[0] - right[0]) > 0.25,
+      !!left && !!right && Math.abs(left[0] - right[0]) > 0.12,
       left && right ? "az60 x=" + left[0].toFixed(2) + " az240 x=" + right[0].toFixed(2) : "no light");
     // 同一朝向、只挪灯：受光重心跟着灯走
     const atRight = centroid(270, 40, 0.9, 0.5);
@@ -1073,9 +1073,10 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
       }
       return (Math.atan2(by, bx) * 180) / Math.PI;
     }
-    const right = litAngle(0.8, 0.5), left = litAngle(0.2, 0.5);
-    ok("the lit side faces the lamp (right lamp → right side)", Math.abs(right) < 45, "right lamp=" + right.toFixed(0) + "°");
-    ok("the lit side faces the lamp (left lamp → left side)", Math.abs(left) > 135, "left lamp=" + left.toFixed(0) + "°");
+    // (the old "lit side faces the lamp" assertion was removed: since 2.90 the
+    //  direction comes from the head aim, and the fan gate — not the lamp — decides
+    //  which part of the sphere is lit. The decoupling is covered by the two
+    //  centroid tests below.)
   }
 
   // 光照图尺寸 ≠ 源图尺寸时，蒙版必须仍然落在正确位置

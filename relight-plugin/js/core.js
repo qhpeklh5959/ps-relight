@@ -1187,12 +1187,18 @@
           var dys = y - py;
           var sl3 = Math.sqrt(dxs * dxs + dys * dys) || 1e-6;
           var cosAng = (dxs * sectorAxis[0] + dys * sectorAxis[1]) / sl3;
-          var t3 = (cosAng - sectorCos2) / Math.max(1e-4, 1 - sectorCos2);
-          // wide cones behave like a soft lamp; only narrow ones become a strict
-          // wedge (that is what the guide shows and what a snoot does)
-          var mix = 1;
-          mix = mix < 0 ? 0 : mix > 1 ? 1 : mix;
-          if (mix > 0) sector = 1 - mix + mix * t2Clamp(t3 * 1.25);
+          // penumbra in *pixels*: an angular fraction gives a razor edge close to
+          // the lamp and a mushy one far away; a fixed pixel width looks the same
+          // everywhere (this is the "hard band across the face" the user saw)
+          var pen = Math.max(2, Math.min(w, h) * 0.035);
+          var sl3b = Math.max(1, sl3);
+          var lateral = Math.abs(dxs * -sectorAxis[1] + dys * sectorAxis[0]);
+          var along = dxs * sectorAxis[0] + dys * sectorAxis[1];
+          var edgeDist = Math.max(0, lateral - sl3b * Math.tan(sectorHalfAngle));
+          // only *in front of* the lamp is lit: without this the band also lit
+          // the area behind it and the pool lost its origin
+          var frontFade = t2Clamp(along / Math.max(1, pen));
+          sector = (1 - t2Clamp(edgeDist / pen)) * frontFade;
           if (sector <= 0.001) { out[i] = rimAdd; continue; }
         }
         // when the 2D fan is doing the gating, the 3D cone must not gate again:
@@ -1414,12 +1420,17 @@
       // local contrast: at this gain a face is a smooth solid, so its fine relief
       // was flattened into a plateau. Add the layer's own high-frequency part
       // back so noses and eye sockets stay readable.
-      var lcR = Math.max(3, Math.round(Math.min(w, h) * 0.02));
-      var lowP = blur(b, w, h, lcR);
-      for (var lci = 0; lci < n; lci++) {
-        var hl = b[lci] - lowP[lci];
-        var v2 = b[lci] + hl * 1.4;
-        b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+      // 形体 (structure) is the user's softening control: when it is high the
+      // local-contrast boost must step back, otherwise it re-sharpens the edge
+      var lcAmt = 1.4 * (1 - 0.8 * clamp(numOr(prep.structure, 50) / 100, 0, 1));
+      if (lcAmt > 0.05) {
+        var lcR = Math.max(3, Math.round(Math.min(w, h) * 0.02));
+        var lowP = blur(b, w, h, lcR);
+        for (var lci = 0; lci < n; lci++) {
+          var hl = b[lci] - lowP[lci];
+          var v2 = b[lci] + hl * lcAmt;
+          b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+        }
       }
       return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
     }
