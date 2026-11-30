@@ -1125,6 +1125,38 @@
     return { w: dw, h: dh, sx: sx, sy: sy, flat: field.flat, fromNormals: field.fromNormals };
   }
 
+  /**
+   * Subtract the average lift from a lighting layer.
+   *
+   * A relight should *trade* light between areas. If the layer brightens almost
+   * everything (a positive mean), the result reads as a milky veil rather than
+   * light — that is the "蒙雾" the user kept seeing.
+   */
+  function zeroMeanLayer(b, n, mask, mw, mh, w, h) {
+    var sum = 0;
+    var cnt = 0;
+    for (var i = 0; i < n; i++) {
+      // measure only inside the subject when a mask exists: the background keeps
+      // the layer at 0.5 and would otherwise dominate the average
+      if (mask) {
+        var mx2 = i % w;
+        var my2 = (i - mx2) / w;
+        var gx2 = Math.min(mask.w - 1, Math.round((mx2 / w) * (mask.w - 1)));
+        var gy2 = Math.min(mask.h - 1, Math.round((my2 / h) * (mask.h - 1)));
+        if (mask.data[gy2 * mask.w + gx2] <= 0.5) continue;
+      }
+      sum += b[i];
+      cnt++;
+    }
+    if (cnt > 0) {
+      var bias = sum / cnt - 0.5;
+      if (Math.abs(bias) > 1e-4) {
+        for (var j = 0; j < n; j++) b[j] -= bias;
+      }
+    }
+    return b;
+  }
+
   function buildSoftLightMap(field, prep) {
     var w = field.w;
     var h = field.h;
@@ -1166,6 +1198,8 @@
       // the *original* light is the reference: it must not be softened, or the
       // range slider cancels itself out (both terms move together)
       var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0);
+      var diffuseSum = 0;
+      var diffuseCnt = 0;
       for (var i = 0; i < n; i++) {
         // algebraic saturation instead of tanh: it keeps climbing at high
         // intensity without leaving a flat plateau behind
@@ -1186,12 +1220,26 @@
           var fres = 0.35 + 0.65 * Math.pow(1 - Math.max(0, nZ), 3);
           spec = (pNew - pOld) * prepSpec * specAmp * fres;
         }
-        var t = 6.0 * gain * inten * (lam[i] - lam0[i]);
-        var softLayer = 0.5 + 0.5 * (t / (1 + Math.abs(t))) + spec;
+        var t = 5.0 * gain * inten * (lam[i] - lam0[i]);
+        // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
+        // is a gradient instead of a step
+        var u = t / (1 + Math.abs(t));
+        var ua = Math.abs(u);
+        var softLayer = 0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(ua, 1.6) + spec;
         // 环境光 dilutes the relight: more ambient = the new light competes with
         // an existing fill, so the change reads gentler. It scales the *change*
         // only, so "target light == original light" still means no change at all.
         b[i] = 0.5 + (softLayer - 0.5) * (1 - prepAmb * 0.75);
+        // remember the diffuse-only value: the mean correction must not eat the
+        // catchlight (it is a small, bright feature, not a global lift)
+        diffuseSum += (softLayer - spec - 0.5) * (1 - prepAmb * 0.75);
+        diffuseCnt++;
+      }
+      if (diffuseCnt > 0) {
+        var biasD = diffuseSum / diffuseCnt;
+        if (Math.abs(biasD) > 1e-4) {
+          for (var bj = 0; bj < n; bj++) b[bj] -= biasD;
+        }
       }
       return { b: b, w: w, h: h, flat: field.flat };
     }
@@ -1213,6 +1261,7 @@
       var v = 2 * gain * inten * (sum - sum0);
       b[j] = 0.5 + 0.5 * Math.tanh(v);
     }
+    zeroMeanLayer(b, n, prep.subjectMask, w, h, w, h);
     return { b: b, w: w, h: h, flat: field.flat };
   }
 
