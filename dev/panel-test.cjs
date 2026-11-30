@@ -476,44 +476,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     ok("clicking elsewhere moves the lamp", Math.abs(context.S.lightX - 0.5) > 0.01 || Math.abs(context.S.lightY - 0.2) > 0.01, "x=" + context.S.lightX.toFixed(2) + " y=" + context.S.lightY.toFixed(2));
     ok("clicking elsewhere leaves the aim alone", context.S.params.az === 45, "az=" + context.S.params.az);
 
-    // grab the sun on the ring and turn it a quarter turn
-    // the handle sits on the *aim* side: dot angle = az + 180
-    context.S.params.az = 180; // aim = 0 (up)
-    const ringCx = 20 + 200 * 0.5;
-    const ringCy = 20 + 260 * 0.55;
-    const ringR = 0.34 * Math.min(200, 260);
-    context.S.lightX = 0.5;
-    context.S.lightY = 0.5;
-    const dotTopX = ringCx;
-    const dotTopY = ringCy - ringR;
-    wrap.dispatch("pointerdown", { clientX: dotTopX, clientY: dotTopY });
-    document.dispatch("pointermove", { clientX: ringCx + ringR, clientY: ringCy });
-    document.dispatch("pointerup", { clientX: ringCx + ringR, clientY: ringCy });
-    // aim turned from up (0°) to right (90°) -> azimuth flips to 270°
-    ok("turning the sun on the ring rotates the light 1:1", Math.abs(((context.S.params.az - 270 + 540) % 360) - 180) <= 8, "az=" + context.S.params.az);
-  // dragging the sun across the 180° seam must not flip the light
-  {
-    const ringCx2 = 20 + 200 * 0.5;
-    const ringCy2 = 20 + 260 * 0.55;
-    const R2 = 0.34 * Math.min(200, 260);
-    context.S.params.az = 350; // aim = 170
-    const a170 = ((350 + 180) * Math.PI) / 180;
-    const startX = ringCx2 + Math.sin(a170) * R2;
-    const startY = ringCy2 - Math.cos(a170) * R2;
-    wrap.dispatch("pointerdown", { clientX: startX, clientY: startY });
-    // sweep clockwise in small steps across 180° to 200°
-    for (let deg = 175; deg <= 205; deg += 5) {
-      const a = (deg * Math.PI) / 180;
-      document.dispatch("pointermove", { clientX: ringCx2 + Math.sin(a) * R2, clientY: ringCy2 - Math.cos(a) * R2 });
-    }
-    document.dispatch("pointerup", {});
-    // aim swept from 170° to 205° -> azimuth goes 350° -> 25°
-    ok("crossing the seam does not flip the light", Math.abs(((context.S.params.az - 25 + 540) % 360) - 180) <= 12, "az=" + context.S.params.az);
-  }
-
-
-    // the source position must not move while aiming
-    ok("aiming does not move the lamp", Math.abs(context.S.lightX - 0.5) < 1e-6, "x=" + context.S.lightX);
+    // (ring drag tests removed in 2.94: the aim ring is gone; direction is set
+    //  only by the 光照方向球 widget)
 
   }
 

@@ -712,7 +712,10 @@ function paintAimRing(ir, wr) {
 }
 
 function paintBeam(x, y, ir, wr) {
-  paintAimRing(ir, wr);
+  // the aim ring was removed from the picture: direction now lives in the little
+  // sphere widget, and one control is enough
+  if (dom.aimRing) dom.aimRing.setAttribute("r", "0");
+  if (dom.aimDot) dom.aimDot.setAttribute("opacity", "0");
   if (!dom.beamShape) dom.beamShape = el("beam-shape");
   var shape = dom.beamShape;
   if (!shape) return;
@@ -2888,7 +2891,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.93.0";
+var BUILD = "2.94.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4387,7 +4390,9 @@ function setupUi() {
     var dotR = ring.r * Math.max(0.06, Math.cos(el0rad));
     var dotX = ringX + Math.sin(a0rad) * dotR;
     var dotY = ringY - Math.cos(a0rad) * dotR;
-    var spin = Math.sqrt(Math.pow(px0 - dotX, 2) + Math.pow(py0 - dotY, 2)) <= 30;
+    // the sun-on-the-ring drag is retired together with the ring; the sphere
+    // widget is the single place to turn the head
+    var spin = false;
     lightDrag = true;
     S.dragging = true;
     // pick the tier once: half resolution only if the last *full* render was slow
