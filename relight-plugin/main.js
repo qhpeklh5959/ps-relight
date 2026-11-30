@@ -317,7 +317,9 @@ function coreParams() {
     coneDeg: S.params.coneDeg,
     beamCone: S.params.beamCone,
     headZ: S.params.headZ / 100,
-    spill: 0.35,
+    // strict cone: the light must stay inside the yellow fan. A 0.35 spill used
+    // to leak a third of the light outside it, which is not what the guide shows.
+    spill: 0,
     softOpacity: Math.min(1, (S.params.relief / 100) * 0.75),
     subjectMask: S.subject || null,
     maskFeather: S.params.maskFeather / 100,
@@ -2804,7 +2806,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.78.0";
+var BUILD = "2.79.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

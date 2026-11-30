@@ -399,10 +399,13 @@
     // headZ tilts the head along the depth axis: +1 toward the viewer (frontal
     // light), −1 away from it (light from behind → rim / back light)
     var az2 = -Math.sin(e) * 0.6 + clamp(numOr(headZ, 0), -1, 1) * 1.15;
+    // no "pull toward the subject": the panel draws the yellow fan straight from
+    // az, so bending the aim made the light land outside its own guide — which is
+    // exactly what "光不在扇形里 / 没有光" looked like with a narrow cone.
     var tx = 0.5 - lx;
     var ty = 0.5 - ly;
     var tl = Math.sqrt(tx * tx + ty * ty) || 1e-6;
-    var pull = Math.min(0.55, Math.max(0, tl - 0.25));
+    var pull = 0;
     ax = ax * (1 - pull) + (tx / tl) * pull;
     ay = ay * (1 - pull) + (ty / tl) * pull;
     var len = Math.sqrt(ax * ax + ay * ay + az2 * az2) || 1;
