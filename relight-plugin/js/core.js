@@ -398,7 +398,10 @@
     var ay = Math.cos(a) * ce;
     // headZ tilts the head along the depth axis: +1 toward the viewer (frontal
     // light), −1 away from it (light from behind → rim / back light)
-    var az2 = -Math.sin(e) * 0.6 + clamp(numOr(headZ, 0), -1, 1) * 1.15;
+    // keep the head inside the scene: at +100% the old formula pushed the aim
+    // straight out of the frame, which made the whole light vanish (flat layer)
+    var az2 = -Math.sin(e) * 0.6 + clamp(numOr(headZ, 0), -1, 1) * 0.95;
+    az2 = az2 < -0.85 ? -0.85 : az2 > 0.3 ? 0.3 : az2;
     // no "pull toward the subject": the panel draws the yellow fan straight from
     // az, so bending the aim made the light land outside its own guide — which is
     // exactly what "光不在扇形里 / 没有光" looked like with a narrow cone.

@@ -56,7 +56,7 @@ var PREVIEW_MAX_H = 560;
 var PREVIEW_SMALL_W = 520; // big documents: preview is only this large
 var PREVIEW_SMALL_H = 460;
 var BIG_DOC_MP = 40;      // above this: low-res preview, live render only if it is cheap
-var LIGHTMAP_MAX = 1600;  // shading map resolution for full-size renders (the
+var LIGHTMAP_MAX = 2400;  // shading map resolution for full-size renders (the
                           // normal map keeps its own, much higher, resolution)
 var NORMALS_MAX = 4096;   // normal/depth maps are read at this resolution, not the
                           // 520 px preview size (that is why terminator edges looked
@@ -2806,7 +2806,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.80.0";
+var BUILD = "2.81.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
