@@ -672,16 +672,39 @@ function paintAimSphere() {
   var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
   // a narrow cone makes the hotspot tighter
   var tight = 0.55 + 0.45 * (1 - cd / 120);
+  // Depth (景深) changes *how* the ball is lit:
+  //   front  → big bright pool on the lamp's side (frontal light)
+  //   behind → dark face with a bright rim (back light / rim light)
   var SHADE_LAYERS = 15;
+  var front = Math.max(-1, Math.min(1, depth / 100));
+  var SHADOW = [27, 32, 39];
+  var LITC = [255, 226, 168];
   for (var si = 0; si < SHADE_LAYERS; si++) {
     var node = document.getElementById("aim-shade-" + si);
     if (!node) continue;
     var t = si / (SHADE_LAYERS - 1);
+    var litAmt;
+    var offDir = 1;
+    if (front >= 0) {
+      // layer 0 is the OUTERMOST circle, so "centre bright" means lit grows with t
+      litAmt = Math.pow(t, 1.4) * (0.55 + 0.45 * front) * (0.6 + 0.4 * (1 - cd / 120));
+    } else {
+      // back light: centre dark, outer rim bright, shifted to the lamp's side
+      // back light: the OUTER layers (small t) carry the rim
+      var rim = Math.max(0, (0.48 - t) / 0.48);
+      litAmt = Math.pow(rim, 1.6) * (-front);
+      offDir = -1;
+    }
     var rr = 58 * (0.19 + 0.81 * (1 - t * (0.55 + 0.35 * tight)));
-    var off = 58 * 0.5 * t * 1.15 * strength;
+    var off = 58 * 0.5 * t * 1.15 * strength * offDir;
     node.setAttribute("r", rr.toFixed(1));
     node.setAttribute("cx", (dxn * off).toFixed(1));
     node.setAttribute("cy", (dyn * off).toFixed(1));
+    var mixc = "rgb(" +
+      Math.round(SHADOW[0] + (LITC[0] - SHADOW[0]) * litAmt) + "," +
+      Math.round(SHADOW[1] + (LITC[1] - SHADOW[1]) * litAmt) + "," +
+      Math.round(SHADOW[2] + (LITC[2] - SHADOW[2]) * litAmt) + ")";
+    node.setAttribute("fill", mixc);
   }
   var shadow = document.getElementById("aim-shadow");
   if (shadow) {
@@ -3010,7 +3033,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.06.0";
+var BUILD = "3.07.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
