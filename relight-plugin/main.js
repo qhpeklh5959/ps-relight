@@ -631,12 +631,14 @@ function paintAimSphere() {
   // how far in front of the subject it is (景深). No angles any more.
   var lx = typeof S.lightX === "number" ? S.lightX : 0.5;
   var ly = typeof S.lightY === "number" ? S.lightY : 0.2;
-  var x = (lx - 0.5) * 2 * R;
-  var y = (ly - 0.55) * 2 * R;
+  var x = ((lx - 0.5) / 0.75) * R;
+  var y = ((ly - 0.55) / 0.75) * R;
   var d = Math.sqrt(x * x + y * y);
   var outside = d > R * 0.96;
   var far = d > R * 2.4;   // ≈ 1.2 frame widths away → parallel rays
-  if (outside) { x = (x / d) * R * 0.96; y = (y / d) * R * 0.96; }
+  // the dot now really leaves the ball; only the SVG viewBox limits how far
+  var boxR = 86;
+  if (d > boxR) { x = (x / d) * boxR; y = (y / d) * boxR; }
   if (sun) {
     sun.setAttribute("cx", x.toFixed(1));
     sun.setAttribute("cy", y.toFixed(1));
@@ -676,12 +678,30 @@ function paintAimSphere() {
     var strength = Math.min(1, dl / 0.55);
     grad.setAttribute("fx", (50 + dxn * 40 * strength).toFixed(1) + "%");
     grad.setAttribute("fy", (50 + dyn * 40 * strength).toFixed(1) + "%");
+    // the lit patch on the ball grows with 张角: that is how you "see" the angle
+    var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
+    grad.setAttribute("r", (22 + (cd / 120) * 48).toFixed(1) + "%");
   }
   var shadow = document.getElementById("aim-shadow");
   if (shadow) {
     shadow.setAttribute("cx", (-dxn * 18).toFixed(1));
     shadow.setAttribute("cy", (52 + Math.abs(dyn) * 4).toFixed(1));
     shadow.setAttribute("opacity", (0.42 - 0.18 * Math.min(1, Math.abs(depth) / 100)).toFixed(2));
+  }
+  var cone = document.getElementById("aim-cone");
+  if (cone) {
+    var coneDeg = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
+    var half = (coneDeg * Math.PI) / 360 * 1.5;   // exaggerate a bit for display
+    var d2c = Math.sqrt(x * x + y * y) || 1e-6;
+    var ang = Math.atan2(y, x);
+    // two rays from the lamp, spread by 张角, ending on a circle around the ball
+    var rr = Math.max(58, Math.min(88, d2c));
+    var p1x = Math.cos(ang - half) * rr, p1y = Math.sin(ang - half) * rr;
+    var p2x = Math.cos(ang + half) * rr, p2y = Math.sin(ang + half) * rr;
+    cone.setAttribute("points",
+      x.toFixed(1) + "," + y.toFixed(1) + " " + p2x.toFixed(1) + "," + p2y.toFixed(1) +
+      " " + p1x.toFixed(1) + "," + p1y.toFixed(1));
+    cone.setAttribute("opacity", (0.09 + 0.10 * (1 - coneDeg / 120)).toFixed(3));
   }
   var readAz = document.getElementById("aim-read-az");
   var readEl = document.getElementById("aim-read-el");
@@ -740,9 +760,9 @@ function attachAimSphere() {
     var ny = (pointerY(e) - cy) / rad;
     // the disc maps to the frame; ±0.96 of the radius = the frame edge, so the
     // lamp can also be dragged just outside the picture
-    // 球面 = 画面（球半径 = 画面一半），拖出球就是画面外；再远一点就是"远方灯"
-    var lx = 0.5 + (nx / 1.0) * 0.5;
-    var ly = 0.55 + (ny / 1.0) * 0.5;
+    // 球面代表 1.5 个画幅：球缘 ≈ 画外 25%，再往外拖就是"远方灯"（平行光）
+    var lx = 0.5 + nx * 0.75;
+    var ly = 0.55 + ny * 0.75;
     lx = Math.max(-1.5, Math.min(2.5, lx));
     ly = Math.max(-1.5, Math.min(2.5, ly));
     if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
@@ -2989,7 +3009,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.01.0";
+var BUILD = "3.02.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
