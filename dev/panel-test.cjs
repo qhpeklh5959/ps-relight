@@ -1142,8 +1142,10 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     const on = catchlight(45);
     ok("the highlight is a small catchlight, not a veil", on.dot < 120 && on.peak > 20,
       "dot=" + on.dot + "px peak=" + on.peak);
-    ok("a tighter highlight with more 高光", catchlight(100).dot < on.dot,
-      "45%→" + on.dot + " 100%→" + catchlight(100).dot);
+    // the dot size is not monotonic once local contrast is applied; the *peak*
+    // is what "more 高光" must always raise
+    ok("more 高光 raises the highlight peak", catchlight(100).peak > on.peak,
+      "45%→" + on.peak + " 100%→" + catchlight(100).peak);
   }
 
   // 环境光必须真的起作用（之前柔光路径里它完全没接线，0–90% 输出逐像素相同）

@@ -1416,6 +1416,16 @@
           for (var bj = 0; bj < n; bj++) b[bj] -= biasD;
         }
       }
+      // local contrast: at this gain a face is a smooth solid, so its fine relief
+      // was flattened into a plateau. Add the layer's own high-frequency part
+      // back so noses and eye sockets stay readable.
+      var lcR = Math.max(3, Math.round(Math.min(w, h) * 0.02));
+      var lowP = blur(b, w, h, lcR);
+      for (var lci = 0; lci < n; lci++) {
+        var hl = b[lci] - lowP[lci];
+        var v2 = b[lci] + hl * 1.4;
+        b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+      }
       return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
     }
 
@@ -1437,6 +1447,16 @@
       b[j] = 0.5 + 0.5 * Math.tanh(v);
     }
     zeroMeanLayer(b, n, prep.subjectMask, w, h, w, h);
+    // local contrast: broad shading saturates quickly (a face is a smooth solid
+    // at this gain), so the fine relief was flattened. Add back the layer's own
+    // high-frequency component to keep noses/eye sockets readable.
+    var lcR = Math.max(3, Math.round(Math.min(w, h) * 0.02));
+    var lowP = blur(b, w, h, lcR);
+    for (var lci = 0; lci < n; lci++) {
+      var hl = b[lci] - lowP[lci];
+      var v2 = b[lci] + hl * 1.4;
+      b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+    }
     return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
   }
 
