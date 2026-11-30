@@ -625,11 +625,14 @@ function paintAimRing(ir, wr) {
   dom.aimRing.setAttribute("cx", cx.toFixed(1));
   dom.aimRing.setAttribute("cy", cy.toFixed(1));
   dom.aimRing.setAttribute("r", g.r.toFixed(1));
-  // the handle marks where the light *goes* (the lit side), not where it comes
-  // from — otherwise dragging it right lights the left half of the subject
+  // The handle is a point on a sphere: the angle around the ring is 转角, the
+  // *radius* is 俯仰 (centre = straight down, ring = flat). Dragging it in any
+  // direction therefore moves the light in 3D, which is what it looks like.
   var a = ((S.params.az + 180) * Math.PI) / 180;
-  dom.aimDot.setAttribute("cx", (cx + Math.sin(a) * g.r).toFixed(1));
-  dom.aimDot.setAttribute("cy", (cy - Math.cos(a) * g.r).toFixed(1));
+  var elRad = (Math.max(1, Math.min(89, S.params.el)) * Math.PI) / 180;
+  var rr = g.r * Math.max(0.06, Math.cos(elRad));
+  dom.aimDot.setAttribute("cx", (cx + Math.sin(a) * rr).toFixed(1));
+  dom.aimDot.setAttribute("cy", (cy - Math.cos(a) * rr).toFixed(1));
 }
 
 function paintBeam(x, y, ir, wr) {
@@ -2808,7 +2811,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.90.0";
+var BUILD = "2.91.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3017,7 +3020,9 @@ async function renderInto(d, layer, label) {
   // picture the user is looking at. Hidden leftovers (depth map, lighting
   // reference) are already switched off, and the new layer is hidden for
   // the read so it cannot contribute either.
+  var wasVisible = true;
   try {
+    wasVisible = layer.visible !== false;
     layer.visible = false;
   } catch (eHide) {
     /* not fatal */
@@ -3196,6 +3201,11 @@ async function renderInto(d, layer, label) {
   var outSig = bufferSignature(out);
   if (S.lastCanvasSig === outSig) {
     previewLog("canvas skipped (identical)");
+    // this early return used to leave the layer hidden (it is hidden for the
+    // composite read at the top of this function)
+    try {
+      layer.visible = wasVisible;
+    } catch (eVis0) {}
     return;
   }
   S.lastCanvasSig = outSig;
@@ -3354,6 +3364,12 @@ async function updateCanvasPreview() {
             S.previewLayerId = 0;
           }
           throw eRender;
+        } finally {
+          // the render hides the layer to read the composite; if it throws in
+          // between, the preview layer used to stay hidden ("预览不见了")
+          try {
+            layer.visible = true;
+          } catch (eVis2) {}
         }
       },
       { commandName: "Relight 画布预览" }
@@ -4285,8 +4301,10 @@ function setupUi() {
     var ringX = r0.left + ring.cxN * r0.width;
     var ringY = r0.top + ring.cyN * r0.height;
     var a0rad = ((S.params.az + 180) * Math.PI) / 180;
-    var dotX = ringX + Math.sin(a0rad) * ring.r;
-    var dotY = ringY - Math.cos(a0rad) * ring.r;
+    var el0rad = (Math.max(1, Math.min(89, S.params.el)) * Math.PI) / 180;
+    var dotR = ring.r * Math.max(0.06, Math.cos(el0rad));
+    var dotX = ringX + Math.sin(a0rad) * dotR;
+    var dotY = ringY - Math.cos(a0rad) * dotR;
     var spin = Math.sqrt(Math.pow(px0 - dotX, 2) + Math.pow(py0 - dotY, 2)) <= 30;
     lightDrag = true;
     S.dragging = true;
@@ -4303,18 +4321,20 @@ function setupUi() {
       var px = pointerX(ev);
       var py = pointerY(ev);
       if (px === null || py === null) return;
-      var a1 = Math.atan2(px - ringX, -(py - ringY));
-      // unwrap: crossing the ±180° seam must not flip the light to the other side
-      var step = a1 - lastAngle;
-      while (step > Math.PI) step -= Math.PI * 2;
-      while (step < -Math.PI) step += Math.PI * 2;
-      lastAngle = a1;
-      turned += step;
-      var aim = ((az0 + 180 + (turned * 180) / Math.PI) % 360 + 360) % 360;
-      var az = Math.round((aim + 180) % 360);
-      if (az === S.params.az) return;
-      S.params.az = az;
+      // 3D sphere mapping: angle around the ring = 转角, distance from the
+      // centre = 俯仰 (centre = overhead, ring = flat)
+      var nx = (px - ringX) / Math.max(1, ring.r);
+      var ny = (py - ringY) / Math.max(1, ring.r);
+      var dist = Math.sqrt(nx * nx + ny * ny);
+      if (dist > 1) { nx /= dist; ny /= dist; dist = 1; }
+      var azDeg = Math.round((Math.atan2(nx, -ny) * 180) / Math.PI + 180);
+      azDeg = ((azDeg % 360) + 360) % 360;
+      var elDeg = Math.max(1, Math.min(89, Math.round(90 * (1 - dist))));
+      if (azDeg === S.params.az && elDeg === S.params.el) return;
+      S.params.az = azDeg;
+      S.params.el = elDeg;
       paintSlider(ctl.az);
+      paintSlider(ctl.el);
       paintDirPad();
       var now = Date.now();
       if (now - previewAt > 90) {
