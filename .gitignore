@@ -1,7 +1,13 @@
 # 打包产物
 *.zip
 # 本地测试素材（个人照片，不入库）
-demo/
+demo/*
+# 只有不含人物的界面/合成图入库
+!demo/panel.png
+!demo/panel_canvas_button.png
+!demo/panel_light_card.png
+!demo/dial_preview.png
+!demo/shafts_wrapped.png
 .work/
 # 依赖与系统文件
 node_modules/
