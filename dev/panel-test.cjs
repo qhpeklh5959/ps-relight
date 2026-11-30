@@ -406,6 +406,23 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   // (2.95) 拖拽改方位已不存在
   document.dispatch("pointerup", {});
 
+  // 景深读数必须跟随「灯头前后」
+  {
+    const S4 = context.S;
+    if (!S4) throw new Error("no S");
+    const before = registry.get("aim-read-el");
+    ok("the depth readout element exists", !!before, before ? "ok" : "missing");
+    S4.params.headZ = 60;
+    context.paintAimSphere();
+    const txt = registry.get("aim-read-el").textContent;
+    ok("the depth readout follows the slider", /60/.test(txt) && /前/.test(txt), txt);
+    S4.params.headZ = -40;
+    context.paintAimSphere();
+    ok("the depth readout shows 后 for negative depth", /40/.test(registry.get("aim-read-el").textContent) && /后/.test(registry.get("aim-read-el").textContent), registry.get("aim-read-el").textContent);
+    S4.params.headZ = 0;
+    context.paintAimSphere();
+  }
+
   console.log("\n[canvas preview layer]");
   {
     const src = require("fs").readFileSync(require("path").join(__dirname, "..", "relight-plugin", "main.js"), "utf8");

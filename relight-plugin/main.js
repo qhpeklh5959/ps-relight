@@ -665,6 +665,24 @@ function paintAimSphere() {
     ray.setAttribute("x2", x.toFixed(1));
     ray.setAttribute("y2", (y + Math.max(-40, Math.min(40, depth * 0.4))).toFixed(1));
   }
+  // move the shading inside the ball: the bright focus sits on the side the lamp
+  // is on, and the ground shadow falls opposite — a quick "3D light" read
+  var grad = document.getElementById("sgGrad");
+  if (grad) {
+    var dxn = (lx - 0.5);
+    var dyn = (ly - 0.55);
+    var dl = Math.sqrt(dxn * dxn + dyn * dyn) || 1;
+    dxn /= dl; dyn /= dl;
+    var strength = Math.min(1, dl / 0.55);
+    grad.setAttribute("fx", (50 + dxn * 40 * strength).toFixed(1) + "%");
+    grad.setAttribute("fy", (50 + dyn * 40 * strength).toFixed(1) + "%");
+  }
+  var shadow = document.getElementById("aim-shadow");
+  if (shadow) {
+    shadow.setAttribute("cx", (-dxn * 18).toFixed(1));
+    shadow.setAttribute("cy", (52 + Math.abs(dyn) * 4).toFixed(1));
+    shadow.setAttribute("opacity", (0.42 - 0.18 * Math.min(1, Math.abs(depth) / 100)).toFixed(2));
+  }
   var readAz = document.getElementById("aim-read-az");
   var readEl = document.getElementById("aim-read-el");
   if (readAz) {
@@ -2352,6 +2370,11 @@ function schedulePreview(delay) {
 
 function onParamChange(key, commit) {
   if (key === "az" || key === "el" || key === "headZ") paintAimSphere();
+  if (key === "headZ") {
+    var hz = Number(S.params.headZ) || 0;
+    setStatus("景深 " + (hz > 0 ? "前 +" : hz < 0 ? "后 " : "") + Math.abs(Math.round(hz)) +
+      "%（" + (hz > 0 ? "灯在主体前，正面光" : hz < 0 ? "灯在主体后，逆光/轮廓" : "与主体同层") + "）");
+  }
   scheduleSaveState();
   if (key === "az" || key === "el") {
     paintSphere();
@@ -2966,7 +2989,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.99.0";
+var BUILD = "3.00.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

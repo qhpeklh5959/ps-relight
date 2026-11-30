@@ -51,12 +51,14 @@
             <div class="sphere-row">
               <svg id="aim-sphere" viewBox="-62 -62 124 124" width="124" height="124" aria-label="光照方向球">
                 <defs>
-                  <radialGradient id="sgGrad" cx="34%" cy="30%" r="78%">
-                    <stop offset="0%" stop-color="#5b6472" />
-                    <stop offset="62%" stop-color="#333a45" />
-                    <stop offset="100%" stop-color="#1d222a" />
+                  <radialGradient id="sgGrad" cx="50%" cy="50%" r="70%" fx="32%" fy="28%">
+                    <stop offset="0%" stop-color="#ffe2a8" />
+                    <stop offset="38%" stop-color="#8c7f66" />
+                    <stop offset="72%" stop-color="#3a404b" />
+                    <stop offset="100%" stop-color="#171b21" />
                   </radialGradient>
                 </defs>
+                <ellipse id="aim-shadow" cx="6" cy="56" rx="34" ry="9" fill="#000" opacity="0.35" />
                 <circle r="58" fill="url(#sgGrad)" stroke="#4a525f" stroke-width="1" />
                 <ellipse rx="58" ry="20" fill="none" stroke="#4d5663" stroke-width="0.8" stroke-dasharray="3 4" />
                 <ellipse rx="20" ry="58" fill="none" stroke="#3f4753" stroke-width="0.8" stroke-dasharray="3 4" />
