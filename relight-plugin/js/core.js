@@ -1140,8 +1140,10 @@
     var h0y = h0vec[1];
     var h0z = h0vec[2];
     // tighter, brighter highlight: the old ^16 with 0.55 amp read as a grey veil
-    var specExp = 16 + 80 * prepSpec;
-    var specAmp = 1.8;
+    // a real catchlight, not a veil: at 高光 45% the exponent lands around 330,
+    // which lights ~1-2% of a sphere instead of the old ~79%
+    var specExp = 60 + 900 * Math.pow(prepSpec, 1.5);
+    var specAmp = 1.9;
     var b = new Float32Array(n);
     var sx = field.sx;
     var sy = field.sy;

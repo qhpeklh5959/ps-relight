@@ -1114,6 +1114,38 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     ok("fieldDownsample does resample a normal field", small.w === 100, String(small.w) + "x" + small.h);
   }
 
+  // 高光必须是小的反光点（catchlight），不是糊一层
+  {
+    const W20 = 200, H20 = 200;
+    const img20 = new Uint8Array(W20 * H20 * 3).fill(110);
+    const sx20 = new Float32Array(W20 * H20), sy20 = new Float32Array(W20 * H20);
+    for (let y = 0; y < H20; y++) for (let x = 0; x < W20; x++) {
+      const nx = (x / W20 - 0.5) * 2, ny = (y / H20 - 0.5) * 2, r2 = nx * nx + ny * ny, i = y * W20 + x;
+      if (r2 < 0.98) { const z = Math.sqrt(1 - r2); sx20[i] = nx / z; sy20[i] = ny / z; }
+    }
+    const f20 = { w: W20, h: H20, sx: sx20, sy: sy20, flat: false };
+    function catchlight(spec) {
+      const prep = coreMod.prepare({
+        az: 90, el: 30, az0: 20, el0: 30, intensity: 1.6, softGain: 1.1, ambient: 0.3,
+        structure: 50, relief: 100, subjectOnly: 0, specular: spec, rim: 0, headZ: 0,
+        temp: 5600, tint: 0, exposure: 0, tyndall: 0, beamCount: 3, hazeStrength: 0,
+        lightX: 0.05, lightY: 0.5, lightX0: 0.5, lightY0: 0.5, pointLight: true,
+        coneDeg: 60, beamCone: 110, spill: 0.35, softOpacity: 1, shadow: 0
+      }, W20, H20);
+      const out = coreMod.applySoftLight(img20, W20, H20, 3, coreMod.buildSoftLightMap(f20, prep), prep);
+      let mx = 0;
+      for (let i = 0; i < out.length; i += 3) if (out[i] - img20[i] > mx) mx = out[i] - img20[i];
+      let dot = 0;
+      for (let i = 0; i < out.length; i += 3) if (out[i] - img20[i] > mx - 6) dot++;
+      return { peak: mx, dot: dot };
+    }
+    const on = catchlight(45);
+    ok("the highlight is a small catchlight, not a veil", on.dot < 120 && on.peak > 55,
+      "dot=" + on.dot + "px peak=" + on.peak);
+    ok("a tighter highlight with more 高光", catchlight(100).dot < on.dot,
+      "45%→" + on.dot + " 100%→" + catchlight(100).dot);
+  }
+
   // 环境光必须真的起作用（之前柔光路径里它完全没接线，0–90% 输出逐像素相同）
   {
     const W11 = 120, H11 = 120;
