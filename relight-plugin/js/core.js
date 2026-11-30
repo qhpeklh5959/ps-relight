@@ -1620,7 +1620,14 @@
           // over-drive: the part of the layer that brightens keeps pushing past
           // what soft light can do, which is what "more exposure" feels like
           // 曝光 works in 柔光 too (it only existed in the ratio path)
-          if (expoA !== 1) val *= expoA;
+          // 曝光 now only pushes the *lit* part (user选择 B): weight it by the mask
+          // and by how lit this pixel is, so the background and shadows stay put
+          if (expoA !== 1) {
+            var litW2 = litW + (bbGel - 0.5) * 0.2;
+            if (litW2 < 0) litW2 = 0;
+            else if (litW2 > 1) litW2 = 1;
+            val *= 1 + (expoA - 1) * opEff * litW2;
+          }
           if (intenA > 1.02 && bb > 0.5) {
             // a power curve keeps 215% and 400% apart; a linear one capped out
             var push = (Math.pow(intenA, 1.3) - 1) * 0.14 * (bb - 0.5) * 2 * opEff;
@@ -2799,7 +2806,9 @@
         var w01 = f * (1 - fy);
         var w10 = (1 - f) * fy;
         var w11 = f * fy;
-        var k = mv * expo;
+        // 曝光 weighted by the mask and by how much this pixel gains light
+        var litR = mv > 1 ? Math.min(1, (mv - 1) * 1.5) : 0;
+        var k = mv * (1 + (expo - 1) * litR);
         var gconf = 1;
         if (given) {
           // the column loop variable is xx; passing the outer x (which equals w
