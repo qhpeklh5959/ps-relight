@@ -279,7 +279,61 @@
   var WB_REF = kelvinRGB(WB_NEUTRAL);
 
   /** Chromaticity of the new light, normalised to unit luminance. */
-  function tintVector(tempK, tintScore) {
+  /** A fully saturated colour at `deg` on the hue wheel. */
+  function hueColour(deg, sat) {
+    var h = (numOr(deg, 0) % 360) / 60;
+    var s = clamp(numOr(sat, 0.55), 0, 1);
+    var c = s;
+    var x = c * (1 - Math.abs((h % 2) - 1));
+    var r = 0;
+    var g = 0;
+    var b = 0;
+    if (h < 1) { r = c; g = x; }
+    else if (h < 2) { r = x; g = c; }
+    else if (h < 3) { g = c; b = x; }
+    else if (h < 4) { g = x; b = c; }
+    else if (h < 5) { r = x; b = c; }
+    else { r = c; b = x; }
+    var m = 0.5 - c / 2;
+    return [r + m, g + m, b + m];
+  }
+
+  /** Rotate an RGB triple's hue by `deg` (deg = 0 returns it unchanged). */
+  function rotateHue(rgb, deg) {
+    var d = numOr(deg, 0);
+    if (!d) return rgb;
+    var r = rgb[0];
+    var g = rgb[1];
+    var b = rgb[2];
+    var max = Math.max(r, g, b);
+    var min = Math.min(r, g, b);
+    var l = (max + min) / 2;
+    var s = max - min;
+    if (s < 1e-6) return rgb;
+    var h;
+    if (max === r) h = ((g - b) / s + 6) % 6;
+    else if (max === g) h = (b - r) / s + 2;
+    else h = (r - g) / s + 4;
+    h = h / 6 + d / 360;
+    h = h - Math.floor(h);
+    var c2 = 1 - Math.abs(2 * l - 1);
+    var sat = c2 < 1e-6 ? 0 : ((max - min) / c2);
+    var hh = h * 6;
+    var x = c2 * (1 - Math.abs((hh % 2) - 1));
+    var rr = 0;
+    var gg = 0;
+    var bb = 0;
+    if (hh < 1) { rr = c2; gg = x; }
+    else if (hh < 2) { rr = x; gg = c2; }
+    else if (hh < 3) { gg = c2; bb = x; }
+    else if (hh < 4) { gg = x; bb = c2; }
+    else if (hh < 5) { rr = x; bb = c2; }
+    else { rr = c2; bb = x; }
+    var m = l - c2 / 2;
+    return [rr + m, gg + m, bb + m];
+  }
+
+  function tintVector(tempK, tintScore, hueDeg) {
     var probe = kelvinRGB(tempK);
     var c = [
       probe[0] / WB_REF[0],
@@ -302,6 +356,19 @@
       c[0] /= y;
       c[1] /= y;
       c[2] /= y;
+    }
+    // 色相：直接把滤镜换成该色相的颜色（0 = 关，保持恒等）。色温仍然参与，
+    // 两者的界限是"色相不为 0 时以色相为主"。
+    var hueAmt = clamp(numOr(hueDeg, 0), 0, 360);
+    if (hueAmt > 0.5) {
+      var hc = hueColour(hueAmt, 0.55);
+      var yh = LUMA_R * hc[0] + LUMA_G * hc[1] + LUMA_B * hc[2];
+      if (yh > 1e-4) {
+        hc[0] /= yh;
+        hc[1] /= yh;
+        hc[2] /= yh;
+      }
+      for (var hi2 = 0; hi2 < 3; hi2++) c[hi2] = 1 + (hc[hi2] - 1) * 0.9;
     }
     return [clamp(c[0], 0.45, 1.9), clamp(c[1], 0.45, 1.9), clamp(c[2], 0.45, 1.9)];
   }
@@ -484,7 +551,7 @@
       shadow: clamp(numOr(p.shadow, 0), 0, 1),
       softMode: numOr(p.softMode, 0) ? 1 : 0,
       exposure: Math.pow(2, clamp(numOr(p.exposure, 0), -3, 3)),
-      tint: tintVector(p.temp, p.tint),
+      tint: tintVector(p.temp, p.tint, p.hue),
       az: az,
       el: el,
       az0: az0,

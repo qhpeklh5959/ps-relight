@@ -375,7 +375,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   ok("doc info shows the document size", registry.get("doc-info").textContent.indexOf(W + "×" + H) >= 0, registry.get("doc-info").textContent);
   ok("apply button enabled", registry.get("btn-apply").disabled === false);
   ok("fine sliders sit in the light card", registry.get("light-fine").children.length === 5, registry.get("light-fine").children.length + " rows");
-  ok("the rest stay in the params card", registry.get("sliders").children.length === 16, registry.get("sliders").children.length + " rows");
+  ok("the rest stay in the params card", registry.get("sliders").children.length === 17, registry.get("sliders").children.length + " rows");
 
   // the estimated light became the current one -> identity
   const firstSrc = preview.src;

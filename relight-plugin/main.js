@@ -73,6 +73,7 @@ var SLIDERS = [
   { key: "ambient", label: "环境光", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
   { key: "tint", label: "色调", min: -100, max: 100, step: 1, def: 0, bipolar: true, fmt: function (v) { return (v > 0 ? "+" : "") + Math.round(v); } },
+  { key: "hue", label: "色相", min: 0, max: 360, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "°"; } },
   { key: "structure", label: "形体", min: 0, max: 100, step: 1, def: 50, fmt: function (v) { return Math.round(v); } },
   { key: "relief", label: "起伏", min: 0, max: 300, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "material", label: "材质感", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
@@ -301,6 +302,7 @@ function coreParams() {
     rim: S.params.rim / 100,
     temp: S.params.temp,
     tint: S.params.tint,
+    hue: S.params.hue,
     exposure: S.params.exposure / 100,
     tyndall: S.params.tyndall / 100,
     beamCount: S.params.beamCount,
@@ -2802,7 +2804,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.77.0";
+var BUILD = "2.78.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
