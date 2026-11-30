@@ -8,6 +8,8 @@ demo/*
 !demo/panel_light_card.png
 !demo/dial_preview.png
 !demo/shafts_wrapped.png
+!demo/tyndall_beams.png
+!demo/tyndall_cloud.png
 .work/
 # 依赖与系统文件
 node_modules/
