@@ -1091,8 +1091,9 @@
     // the guide is drawn with); the trapezoid only widens it slightly on screen
     // a 5° snoot lit a razor sliver and read as "no light at all"; keep a floor
     var sectorHalfAngle = (Math.max(sectorConeDeg, 8) * Math.PI) / 360;
-    // the fan gate only takes over for narrow cones (wide ones stay a soft lamp)
-    var sectorActive = sectorConeDeg < 55;
+    // the fan IS the light shape for every cone width: the 3D cone was rejected
+    // long ago (it produced a distant blob instead of the drawn trapezoid)
+    var sectorActive = true;
     var sectorCos2 = Math.cos(Math.min(Math.PI * 0.95, sectorHalfAngle));
     var n = w * h;
     var out = new Float32Array(n);
@@ -1196,7 +1197,7 @@
           var t3 = (cosAng - sectorCos2) / Math.max(1e-4, 1 - sectorCos2);
           // wide cones behave like a soft lamp; only narrow ones become a strict
           // wedge (that is what the guide shows and what a snoot does)
-          var mix = (55 - sectorConeDeg) / 40;
+          var mix = 1;
           mix = mix < 0 ? 0 : mix > 1 ? 1 : mix;
           if (mix > 0) sector = 1 - mix + mix * t2Clamp(t3 * 1.25);
           if (sector <= 0.001) { out[i] = rimAdd; continue; }

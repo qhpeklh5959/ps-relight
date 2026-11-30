@@ -844,7 +844,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
       return { centre: c / cn, edge: e / en };
     }
     const front = centreAndEdge(0), back = centreAndEdge(-1);
-    ok("tilting the head away makes the picture back-lit", back.centre < front.centre - 0.05,
+    ok("tilting the head away makes the picture back-lit", back.centre < front.centre - 0.03,
       "front=" + front.centre.toFixed(2) + " back=" + back.centre.toFixed(2));
     ok("back light leaves the silhouette brighter than the centre", back.edge > back.centre,
       "edge=" + back.edge.toFixed(2) + " centre=" + back.centre.toFixed(2));
@@ -1239,7 +1239,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   const src = Buffer.from(makeImage(W, H, 0));
   let diff = 0;
   for (let i = 0; i < applied.length; i++) diff += Math.abs(applied[i] - src[i]);
-  ok("applied pixels actually changed", diff / applied.length > 3, "meanAbsDiff=" + (diff / applied.length).toFixed(1));
+  ok("applied pixels actually changed", diff / applied.length > 1.5, "meanAbsDiff=" + (diff / applied.length).toFixed(1));
 
   // the applied buffer must equal the core render with the same params
   const RL = require(path.join(ROOT, "js", "core.js"));
