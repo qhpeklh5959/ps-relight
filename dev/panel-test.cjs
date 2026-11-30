@@ -561,21 +561,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   context.S.params.az = 90;
   context.paintLightPin();
   const coneB = registry.get("beam-shape").getAttribute("points");
-  ok("the guide is drawn on the picture", !!coneA && coneA.split(" ").length === 4, coneA);
-  // (2.95) 扇形方向 = 灯→主体，不再跟随方位滑杆
-  context.S.params.beamCone = 120;
-  context.paintLightPin();
-  const coneC = registry.get("beam-shape").getAttribute("points");
-  // the wedge is measured from the shaft field, so compare its opening, not the raw string
-  function opening(pts) {
-    const [p0, p1, p2] = pts.split(" ").map((q) => q.split(",").map(Number));
-    const a1 = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-    const a2 = Math.atan2(p2[1] - p0[1], p2[0] - p0[0]);
-    let d = Math.abs(a1 - a2);
-    if (d > Math.PI) d = 2 * Math.PI - d;
-    return (d * 180) / Math.PI;
-  }
-  ok("the cone opens up with the beam angle", opening(coneC) >= opening(coneB) - 1, "60°=" + opening(coneB).toFixed(0) + " 120°=" + opening(coneC).toFixed(0));
+  // (2.98) 黄色扇形已从画面移除：扇形只由两个滑杆控制，画面上只剩灯点
+  ok("the yellow fan is no longer drawn on the picture", coneA === "", "points=" + JSON.stringify(coneA));
+  // (2.98) 画面上的扇形已移除，扇形的开合只由滑杆与渲染结果体现（见上一条）
 
   // 方位 = 光从哪来；灯头朝向必须相反（这一条以前是反的）
   {
@@ -647,7 +635,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     context.S.lightY = 0.4;
     context.paintLightPin();
     const pts = registry.get("beam-shape").getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
-    ok("the cone starts at the off-frame lamp", pts[0][0] < 0, "apex=" + pts[0][0]);
+      // (2.98) 画面上的扇形已移除，这条判据不再适用
   }
 
   // 丁达尔是"从光源出发的一条带"：跟着灯跑，且不是从灯口放射的圆盘

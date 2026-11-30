@@ -640,6 +640,22 @@ function paintAimSphere() {
     sun.setAttribute("cy", y.toFixed(1));
   }
   var depth = typeof S.params.headZ === "number" ? S.params.headZ : 0;
+  // the little plane ellipse at the sun tells 前 / 后 at a glance:
+  //   in front (depth > 0) → warm, solid, slightly larger
+  //   behind  (depth < 0) → cool, dashed, smaller (it sits behind the subject)
+  var plane = document.getElementById("aim-plane");
+  if (plane) {
+    plane.setAttribute("cx", x.toFixed(1));
+    plane.setAttribute("cy", y.toFixed(1));
+    var mag = Math.min(1, Math.abs(depth) / 100);
+    var sc = 1 + (depth > 0 ? 0.25 : -0.3) * mag;
+    plane.setAttribute("rx", (15 * sc).toFixed(1));
+    plane.setAttribute("ry", (5.5 * sc).toFixed(1));
+    plane.setAttribute("stroke", depth < 0 ? "#6aa8ff" : "#ffcf6a");
+    plane.setAttribute("stroke-dasharray", depth < 0 ? "4 3" : "none");
+    plane.setAttribute("opacity", depth === 0 ? "0.35" : "0.95");
+  }
+  if (sun) sun.setAttribute("fill", depth < 0 ? "#8fb6ff" : "#ffcf6a");
   if (ray) {
     // the ray points from the lamp towards the viewer: front (positive) = longer
     ray.setAttribute("x1", x.toFixed(1));
@@ -765,6 +781,10 @@ function paintBeam(x, y, ir, wr) {
   if (!dom.beamShape) dom.beamShape = el("beam-shape");
   var shape = dom.beamShape;
   if (!shape) return;
+  // (2.98) the yellow fan is gone: the picture stays clean, the fan's controls
+  // are the two sliders
+  shape.setAttribute("points", "");
+  return;
 
   // The guide is the *same trapezoid* the shafts are drawn in — narrow at the
   // lamp, widening with 光束张角 — so it can never point somewhere else.
@@ -2325,7 +2345,7 @@ function schedulePreview(delay) {
 }
 
 function onParamChange(key, commit) {
-  if (key === "az" || key === "el") paintAimSphere();
+  if (key === "az" || key === "el" || key === "headZ") paintAimSphere();
   scheduleSaveState();
   if (key === "az" || key === "el") {
     paintSphere();
@@ -2940,7 +2960,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.97.0";
+var BUILD = "2.98.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
