@@ -2940,7 +2940,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.96.0";
+var BUILD = "2.97.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4424,7 +4424,9 @@ function setupUi() {
    *
    * Clicking anywhere else still drops the lamp there (position ≠ direction).
    */
-  (dom.previewWrap || dom.preview).addEventListener("pointerdown", function (e) {
+  // (2.97) 点画面放灯已取消：灯的位置只在「光照方向球」上拖。
+  var previewPlacesLamp = false;
+  if (previewPlacesLamp) (dom.previewWrap || dom.preview).addEventListener("pointerdown", function (e) {
     if (!S.src) return;
     var px0 = pointerX(e);
     var py0 = pointerY(e);

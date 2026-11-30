@@ -473,7 +473,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     context.S.params.az = 45;
     wrap.dispatch("pointerdown", { clientX: 230, clientY: 260 });
     document.dispatch("pointerup", { clientX: 230, clientY: 260 });
-    ok("clicking elsewhere moves the lamp", Math.abs(context.S.lightX - 0.5) > 0.01 || Math.abs(context.S.lightY - 0.2) > 0.01, "x=" + context.S.lightX.toFixed(2) + " y=" + context.S.lightY.toFixed(2));
+    // (2.97) 点画面不再放灯：位置只在「光照方向球」上拖
+    ok("clicking the picture leaves the lamp alone",
+      Math.abs(context.S.lightX - 0.5) < 1e-6, "x=" + context.S.lightX.toFixed(2));
     ok("clicking elsewhere leaves the aim alone", context.S.params.az === 45, "az=" + context.S.params.az);
 
     // (ring drag tests removed in 2.94: the aim ring is gone; direction is set

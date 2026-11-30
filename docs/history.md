@@ -5346,3 +5346,15 @@ sector    = 1 − smoothstep(edgeDist / pen)      pen = 3.5% × min(w,h)
 ```
 
 拖动时同时更新：黄点位置、扇形、预览、状态保存。103 项测试全绿。
+
+---
+
+## 184. 2.97.0：去掉"点画面放灯"
+
+按你的要求，画面的点击/拖拽不再改灯的位置——放灯只有一处：**拖「光照方向球」**。
+
+- 画面里只显示灯的黄点和扇形（只读）；
+- 提示文案跟着改：`拖下面的球放灯 · 景深用「灯头前后」`；
+- 对应测试 `clicking elsewhere moves the lamp` 改为 `clicking the picture leaves the lamp alone`。
+
+103 项全绿。
