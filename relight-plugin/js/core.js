@@ -1091,6 +1091,8 @@
     // the guide is drawn with); the trapezoid only widens it slightly on screen
     // a 5° snoot lit a razor sliver and read as "no light at all"; keep a floor
     var sectorHalfAngle = (Math.max(sectorConeDeg, 8) * Math.PI) / 360;
+    // the fan gate only takes over for narrow cones (wide ones stay a soft lamp)
+    var sectorActive = sectorConeDeg < 55;
     var sectorCos2 = Math.cos(Math.min(Math.PI * 0.95, sectorHalfAngle));
     var n = w * h;
     var out = new Float32Array(n);
@@ -1199,7 +1201,10 @@
           if (mix > 0) sector = 1 - mix + mix * t2Clamp(t3 * 1.25);
           if (sector <= 0.001) { out[i] = rimAdd; continue; }
         }
-        out[i] = ndl * spot * att * sector + rimAdd;
+        // when the 2D fan is doing the gating, the 3D cone must not gate again:
+        // double gating left a distant blob instead of a beam starting at the lamp
+        var spotUse = sectorActive ? 1 : spot;
+        out[i] = ndl * spotUse * att * sector + rimAdd;
       }
     }
     return out;
@@ -1558,11 +1563,23 @@
         }
         var opEff = op;
         if (mask) {
-          var gx = Math.min(mask.w - 1, Math.max(0, Math.round((x / w) * (mask.w - 1))));
-          var gy = Math.min(mask.h - 1, Math.max(0, Math.round((y / h) * (mask.h - 1))));
+          // bilinear: nearest sampling stepped every mask pixel, which at 9504/1024
+          // is ~9 image pixels and read as a stair-stepped hard edge
+          var mu = (x / w) * (mask.w - 1);
+          var mv = (y / h) * (mask.h - 1);
+          var gx = Math.min(mask.w - 1, Math.max(0, Math.floor(mu)));
+          var gy = Math.min(mask.h - 1, Math.max(0, Math.floor(mv)));
+          var gx1 = Math.min(mask.w - 1, gx + 1);
+          var gy1 = Math.min(mask.h - 1, gy + 1);
+          var fx2 = mu - gx;
+          var fy2 = mv - gy;
+          var m00 = mask.data[gy * mask.w + gx];
+          var m10 = mask.data[gy * mask.w + gx1];
+          var m01 = mask.data[gy1 * mask.w + gx];
+          var m11 = mask.data[gy1 * mask.w + gx1];
+          var mv2b = (m00 * (1 - fx2) + m10 * fx2) * (1 - fy2) + (m01 * (1 - fx2) + m11 * fx2) * fy2;
           // 主体限制 must scale the mask, otherwise the slider did nothing here
-          var mv2 = mask.data[gy * mask.w + gx];
-          opEff = op * (1 - prepSubjectOnly + prepSubjectOnly * mv2);
+          opEff = op * (1 - prepSubjectOnly + prepSubjectOnly * mv2b);
         }
         var q = (y * w + x) * comps;
         var ch = [src[q], src[q + 1], src[q + 2]];
