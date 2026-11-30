@@ -534,10 +534,14 @@
       beamCone: clamp(numOr(p.beamCone, 60), 5, 120),
       // squeezing the same light into a narrower cone has to make it brighter
       // (that is what a snoot/spot does); 60° is the neutral reference
+      // a *mild* concentration: 0.55 exponent made 15° about 2.5x brighter than
+      // 60°, which read as "widening the cone kills the light"
       beamFocus: (function (c) {
         var cc = Math.max(4, Math.min(150, numOr(c, 60)));
-        var f = Math.pow(60 / cc, 0.55);
-        return f > 2.6 ? 2.6 : f < 1 ? 1 : f;
+        // both sides get a little help: narrow cones concentrate, wide ones are
+        // the case where "widening killed the light" was reported
+        var f = Math.pow(60 / cc, 0.18);
+        return f > 1.3 ? 1.3 : f < 1 ? 1 : f;
       })(p.beamCone === undefined ? 60 : p.beamCone),
       coneCos: Math.cos((clamp(numOr(p.beamCone, 60), 5, 170) * Math.PI) / 180),
       // the same axis the guide is drawn with: atan2(cos az, -sin az)
@@ -1187,7 +1191,7 @@
           var t3 = (cosAng - sectorCos2) / Math.max(1e-4, 1 - sectorCos2);
           // wide cones behave like a soft lamp; only narrow ones become a strict
           // wedge (that is what the guide shows and what a snoot does)
-          var mix = (60 - sectorConeDeg) / 40;
+          var mix = (55 - sectorConeDeg) / 40;
           mix = mix < 0 ? 0 : mix > 1 ? 1 : mix;
           if (mix > 0) sector = 1 - mix + mix * t2Clamp(t3 * 1.25);
           if (sector <= 0.001) { out[i] = rimAdd; continue; }
@@ -1311,6 +1315,7 @@
     var inten = prep.intensity;
     var gain = numOr(prep.softGain, 0.6);
     var beamFocus = numOr(prep.beamFocus, 1);
+    var areaGain = 1;
 
     // point-lamp model when we know where the lamp is
     if (prep.pointLight && isFinite(prep.lightX) && isFinite(prep.lightY)) {
@@ -1325,6 +1330,14 @@
       var secCos = prep.sectorCos;
       var secOut = prep.sectorCosOuter;
       var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone);
+      // area normalisation: a narrow beam covers a small area, so the same light
+      // piles up and everything got brighter as the cone narrowed. Normalise by
+      // sqrt(coverage) so widening no longer reads as "the light died".
+      var coverCnt = 0;
+      for (var ci2 = 0; ci2 < n; ci2++) if (lam[ci2] > 0.02) coverCnt++;
+      var cover = coverCnt / Math.max(1, n);
+      var areaGain = 1 / Math.sqrt(Math.max(0.03, cover));
+      if (areaGain > 2.2) areaGain = 2.2;
       var sameLamp = Math.abs(px - px0) < 0.5 && Math.abs(py - py0) < 0.5 &&
         Math.abs(aim[0] - aim0[0]) < 1e-4 && Math.abs(aim[1] - aim0[1]) < 1e-4;
       // the *original* light is the reference: it must not be softened, or the
@@ -1352,7 +1365,7 @@
           var fres = 0.35 + 0.65 * Math.pow(1 - Math.max(0, nZ), 3);
           spec = (pNew - pOld) * prepSpec * specAmp * fres;
         }
-        var t = 5.0 * gain * inten * beamFocus * (lam[i] - lam0[i]);
+        var t = 5.0 * gain * inten * beamFocus * areaGain * (lam[i] - lam0[i]);
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
@@ -1370,7 +1383,14 @@
       if (diffuseCnt > 0) {
         // keep 35% of the lift: removing all of it made a relight look like it did
         // nothing at 130%. A little global lift is what "the light is on" reads as.
-        var biasD = (diffuseSum / diffuseCnt) * 0.65;
+        // wide sources are soft fill: they should keep more of their lift, which
+        // is why widening the cone used to look like the light dying
+        var wideKeep = 0.65;
+        var wc = numOr(prep.beamCone, 60);
+        if (wc > 30) {
+          wideKeep = 0.65 - 0.5 * Math.min(1, (wc - 30) / 90);
+        }
+        var biasD = (diffuseSum / diffuseCnt) * wideKeep;
         if (Math.abs(biasD) > 1e-4) {
           for (var bj = 0; bj < n; bj++) b[bj] -= biasD;
         }
