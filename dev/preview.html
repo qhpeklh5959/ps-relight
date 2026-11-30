@@ -50,20 +50,28 @@
             <div class="dial-note" id="ro-src">原光方向 —</div>
             <div class="sphere-row">
               <svg id="aim-sphere" viewBox="-92 -92 184 184" width="132" height="132" aria-label="光照方向球">
-                <defs>
-                  <radialGradient id="sgGrad" cx="50%" cy="50%" r="70%" fx="32%" fy="28%">
-                    <stop offset="0%" stop-color="#ffe2a8" />
-                    <stop offset="38%" stop-color="#8c7f66" />
-                    <stop offset="72%" stop-color="#3a404b" />
-                    <stop offset="100%" stop-color="#171b21" />
-                  </radialGradient>
-                </defs>
                 <ellipse id="aim-shadow" cx="6" cy="56" rx="34" ry="9" fill="#000" opacity="0.35" />
-                <circle r="58" fill="url(#sgGrad)" stroke="#4a525f" stroke-width="1" />
-                <polygon id="aim-cone" points="0,0 0,0 0,0" fill="#ffcf6a" opacity="0.14" />
+                <circle r="58" fill="#12161c" stroke="#4a525f" stroke-width="1" />
+                <!-- UXP does not resolve url(#gradient) fills, so the shading is
+                     built from solid concentric circles instead -->
+                <circle id="aim-shade-0" r="58" fill="#1b2027" />
+                <circle id="aim-shade-1" r="55" fill="#20262e" />
+                <circle id="aim-shade-2" r="52" fill="#242a33" />
+                <circle id="aim-shade-3" r="48" fill="#292f38" />
+                <circle id="aim-shade-4" r="45" fill="#2e353f" />
+                <circle id="aim-shade-5" r="41" fill="#343b46" />
+                <circle id="aim-shade-6" r="38" fill="#3b434e" />
+                <circle id="aim-shade-7" r="34" fill="#434b57" />
+                <circle id="aim-shade-8" r="31" fill="#4b545f" />
+                <circle id="aim-shade-9" r="27" fill="#545d69" />
+                <circle id="aim-shade-10" r="24" fill="#5e6874" />
+                <circle id="aim-shade-11" r="20" fill="#6a7480" />
+                <circle id="aim-shade-12" r="17" fill="#78828d" />
+                <circle id="aim-shade-13" r="14" fill="#87919a" />
+                <circle id="aim-shade-14" r="11" fill="#9aa3ac" />
                 <ellipse rx="58" ry="20" fill="none" stroke="#4d5663" stroke-width="0.8" stroke-dasharray="3 4" />
                 <ellipse rx="20" ry="58" fill="none" stroke="#3f4753" stroke-width="0.8" stroke-dasharray="3 4" />
-                <line id="aim-ray" x1="0" y1="0" x2="0" y2="-58" stroke="#ffcf6a" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.85" />
+                <polygon id="aim-cone" points="0,0 0,0 0,0" fill="#ffcf6a" opacity="0.14" />
                 <ellipse id="aim-plane" cx="0" cy="0" rx="15" ry="5.5" fill="none" stroke="#ffcf6a" stroke-width="1" opacity="0.9" />
                 <circle id="aim-sun" r="8" fill="#ffcf6a" stroke="#8a6a1f" stroke-width="1" />
               </svg>

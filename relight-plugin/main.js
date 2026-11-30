@@ -625,7 +625,6 @@ function paintAimSphere() {
   var svg = dom.aimSphere || (dom.aimSphere = document.getElementById("aim-sphere"));
   if (!svg) return;
   var sun = dom.aimSun || (dom.aimSun = document.getElementById("aim-sun"));
-  var ray = dom.aimRay || (dom.aimRay = document.getElementById("aim-ray"));
   var R = 58;
   // B+B2: the ball shows WHERE the lamp sits in the frame; the arrow length shows
   // how far in front of the subject it is (景深). No angles any more.
@@ -660,27 +659,28 @@ function paintAimSphere() {
     plane.setAttribute("opacity", depth === 0 ? "0.35" : "0.95");
   }
   if (sun) sun.setAttribute("fill", depth < 0 ? "#8fb6ff" : "#ffcf6a");
-  if (ray) {
-    // the ray points from the lamp towards the viewer: front (positive) = longer
-    ray.setAttribute("x1", x.toFixed(1));
-    ray.setAttribute("y1", y.toFixed(1));
-    ray.setAttribute("x2", x.toFixed(1));
-    ray.setAttribute("y2", (y + Math.max(-40, Math.min(40, depth * 0.4))).toFixed(1));
-  }
-  // move the shading inside the ball: the bright focus sits on the side the lamp
-  // is on, and the ground shadow falls opposite — a quick "3D light" read
-  var grad = document.getElementById("sgGrad");
-  if (grad) {
-    var dxn = (lx - 0.5);
-    var dyn = (ly - 0.55);
-    var dl = Math.sqrt(dxn * dxn + dyn * dyn) || 1;
-    dxn /= dl; dyn /= dl;
-    var strength = Math.min(1, dl / 0.55);
-    grad.setAttribute("fx", (50 + dxn * 40 * strength).toFixed(1) + "%");
-    grad.setAttribute("fy", (50 + dyn * 40 * strength).toFixed(1) + "%");
-    // the lit patch on the ball grows with 张角: that is how you "see" the angle
-    var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
-    grad.setAttribute("r", (22 + (cd / 120) * 48).toFixed(1) + "%");
+
+  // UXP ignores url(#gradient) fills, so the "3D" shading is a stack of solid
+  // circles whose centres slide towards the lamp and whose radii shrink.
+  var dxn = (lx - 0.5);
+  var dyn = (ly - 0.55);
+  var dl = Math.sqrt(dxn * dxn + dyn * dyn) || 1;
+  dxn /= dl;
+  dyn /= dl;
+  var strength = Math.min(1.4, dl / 0.45);
+  var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
+  // a narrow cone makes the hotspot tighter
+  var tight = 0.55 + 0.45 * (1 - cd / 120);
+  var SHADE_LAYERS = 15;
+  for (var si = 0; si < SHADE_LAYERS; si++) {
+    var node = document.getElementById("aim-shade-" + si);
+    if (!node) continue;
+    var t = si / (SHADE_LAYERS - 1);
+    var rr = 58 * (0.19 + 0.81 * (1 - t * (0.55 + 0.35 * tight)));
+    var off = 58 * 0.5 * t * 1.15 * strength;
+    node.setAttribute("r", rr.toFixed(1));
+    node.setAttribute("cx", (dxn * off).toFixed(1));
+    node.setAttribute("cy", (dyn * off).toFixed(1));
   }
   var shadow = document.getElementById("aim-shadow");
   if (shadow) {
@@ -3009,7 +3009,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.03.0";
+var BUILD = "3.04.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4128,7 +4128,6 @@ function setupUi() {
   dom.previewWrap = el("preview-wrap");
   dom.aimSphere = el("aim-sphere");
   dom.aimSun = el("aim-sun");
-  dom.aimRay = el("aim-ray");
   dom.preview.addEventListener("load", function () {
     paintLightPin();
   });
