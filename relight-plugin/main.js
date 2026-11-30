@@ -690,8 +690,51 @@ function attachAimSphere() {
     document.removeEventListener("pointercancel", up);
     onParamChange("az", true);
   }
-  // B+B2: the ball is a read-out of where the lamp is, not a direction control
-  void apply; void move; void up;
+  // B+B2: the ball edits the lamp's POSITION (x/y). Depth stays on its slider.
+  function apply2(e) {
+    var r = svg.getBoundingClientRect();
+    if (!r || !r.width) return;
+    var cx = r.left + r.width / 2;
+    var cy = r.top + r.height / 2;
+    var rad = Math.min(r.width, r.height) / 2;
+    var nx = (pointerX(e) - cx) / rad;
+    var ny = (pointerY(e) - cy) / rad;
+    // the disc maps to the frame; ±0.96 of the radius = the frame edge, so the
+    // lamp can also be dragged just outside the picture
+    var lx = 0.5 + (nx / 0.96) * 0.5;
+    var ly = 0.55 + (ny / 0.96) * 0.5;
+    lx = Math.max(-0.6, Math.min(1.6, lx));
+    ly = Math.max(-0.6, Math.min(1.6, ly));
+    if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
+    S.lightX = lx;
+    S.lightY = ly;
+    if (typeof S.lightX0 !== "number") {
+      S.lightX0 = lx;
+      S.lightY0 = ly;
+    }
+    paintAimSphere();
+    paintLightPin();
+    scheduleSaveState();
+    onParamChange("lightX", false);
+  }
+  function move2(e) { if (active) apply2(e); }
+  function up2() {
+    if (!active) return;
+    active = false;
+    document.removeEventListener("pointermove", move2);
+    document.removeEventListener("pointerup", up2);
+    document.removeEventListener("pointercancel", up2);
+    onParamChange("lightX", true);
+  }
+  svg.addEventListener("pointerdown", function (e) {
+    if (active) return;
+    active = true;
+    document.addEventListener("pointermove", move2);
+    document.addEventListener("pointerup", up2);
+    document.addEventListener("pointercancel", up2);
+    apply2(e);
+    if (e.preventDefault) e.preventDefault();
+  });
 }
 
 function paintAimRing(ir, wr) {
@@ -2897,7 +2940,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.95.0";
+var BUILD = "2.96.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
