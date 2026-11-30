@@ -67,8 +67,10 @@ var DEFAULT_AZ = 315;
 var DEFAULT_EL = 40;
 
 var SLIDERS = [
-  { key: "az", label: "灯头转角", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
-  { key: "el", label: "灯头俯仰", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  // 转角/俯仰在 B+B2 模型里不再参与方向（方向 = 每像素指向灯），
+  // 但状态里仍保留这两个字段，避免旧存档/旧测试报错；UI 上不再生成。
+  { key: "az", label: "灯头转角", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, hidden: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "el", label: "灯头俯仰", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, hidden: true, fmt: function (v) { return Math.round(v) + "°"; } },
   { key: "intensity", label: "强度", min: 0, max: 400, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "ambient", label: "环境光", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
@@ -336,6 +338,7 @@ function coreParams() {
 function buildSliders() {
   for (var i = 0; i < SLIDERS.length; i++) {
     var spec = SLIDERS[i];
+    if (spec.hidden) continue;   // 保留字段，但不在面板上生成控件
     var fine = !!spec.inLight;
     // resolve the host lazily: boot() builds the sliders before setupUi() binds
     // the nodes, and a null host used to kill the whole loop silently
@@ -386,6 +389,7 @@ function buildSliders() {
 }
 
 function paintSlider(c) {
+  if (!c || !c.track) return;   // hidden sliders have no control
   var spec = c.spec;
   var v = S.params[spec.key];
   var t = clamp((v - spec.min) / (spec.max - spec.min), 0, 1);
@@ -623,24 +627,30 @@ function paintAimSphere() {
   var sun = dom.aimSun || (dom.aimSun = document.getElementById("aim-sun"));
   var ray = dom.aimRay || (dom.aimRay = document.getElementById("aim-ray"));
   var R = 58;
-  var az = ((S.params.az + 180) * Math.PI) / 180;
-  var el = (Math.max(0, Math.min(90, S.params.el)) * Math.PI) / 180;
-  var nx = Math.sin(az) * Math.cos(el);
-  var ny = -Math.cos(az) * Math.cos(el);
-  var x = nx * R;
-  var y = ny * R;
+  // B+B2: the ball shows WHERE the lamp sits in the frame; the arrow length shows
+  // how far in front of the subject it is (景深). No angles any more.
+  var lx = typeof S.lightX === "number" ? S.lightX : 0.5;
+  var ly = typeof S.lightY === "number" ? S.lightY : 0.2;
+  var x = (lx - 0.5) * 2 * R;
+  var y = (ly - 0.55) * 2 * R;
+  var d = Math.sqrt(x * x + y * y);
+  if (d > R * 0.96) { x = (x / d) * R * 0.96; y = (y / d) * R * 0.96; }
   if (sun) {
     sun.setAttribute("cx", x.toFixed(1));
     sun.setAttribute("cy", y.toFixed(1));
   }
+  var depth = typeof S.params.headZ === "number" ? S.params.headZ : 0;
   if (ray) {
+    // the ray points from the lamp towards the viewer: front (positive) = longer
+    ray.setAttribute("x1", x.toFixed(1));
+    ray.setAttribute("y1", y.toFixed(1));
     ray.setAttribute("x2", x.toFixed(1));
-    ray.setAttribute("y2", y.toFixed(1));
+    ray.setAttribute("y2", (y + Math.max(-40, Math.min(40, depth * 0.4))).toFixed(1));
   }
   var readAz = document.getElementById("aim-read-az");
   var readEl = document.getElementById("aim-read-el");
-  if (readAz) readAz.textContent = Math.round(S.params.az) + "°";
-  if (readEl) readEl.textContent = "仰角 " + Math.round(S.params.el) + "°";
+  if (readAz) readAz.textContent = "位置 " + Math.round(lx * 100) + "% / " + Math.round(ly * 100) + "%";
+  if (readEl) readEl.textContent = "景深 " + (depth > 0 ? "前 " : depth < 0 ? "后 " : "") + Math.abs(Math.round(depth)) + "%";
 }
 
 /** Drag the sun on the ball: pointer position on the disc = a point on a sphere. */
@@ -680,15 +690,8 @@ function attachAimSphere() {
     document.removeEventListener("pointercancel", up);
     onParamChange("az", true);
   }
-  svg.addEventListener("pointerdown", function (e) {
-    if (active) return;
-    active = true;
-    document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", up);
-    document.addEventListener("pointercancel", up);
-    apply(e);
-    if (e.preventDefault) e.preventDefault();
-  });
+  // B+B2: the ball is a read-out of where the lamp is, not a direction control
+  void apply; void move; void up;
 }
 
 function paintAimRing(ir, wr) {
@@ -722,7 +725,10 @@ function paintBeam(x, y, ir, wr) {
 
   // The guide is the *same trapezoid* the shafts are drawn in — narrow at the
   // lamp, widening with 光束张角 — so it can never point somewhere else.
-  var axis = Math.atan2(Math.cos((S.params.az * Math.PI) / 180), -Math.sin((S.params.az * Math.PI) / 180));
+  // 点的灯 + 主体中心决定扇形方向（没有"朝向"滑杆了）
+  var lampX = typeof S.lightX === "number" ? S.lightX : 0.5;
+  var lampY = typeof S.lightY === "number" ? S.lightY : 0.2;
+  var axis = Math.atan2(0.55 - lampY, 0.5 - lampX);
   var coneA = clamp(S.params.beamCone, 5, 150);
   var geo = RL.shaftTrapezoid({
     axis: axis,
@@ -2891,7 +2897,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "2.94.0";
+var BUILD = "2.95.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

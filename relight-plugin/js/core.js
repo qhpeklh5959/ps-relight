@@ -545,21 +545,40 @@
       })(p.beamCone === undefined ? 60 : p.beamCone),
       coneCos: Math.cos((clamp(numOr(p.beamCone, 60), 5, 170) * Math.PI) / 180),
       // the same axis the guide is drawn with: atan2(cos az, -sin az)
+      // the fan points from the lamp towards the subject: with a point lamp there
+      // is no separate "head aim", so this replaces the old az-derived axis
       sectorAxis: (function () {
-        var a = (numOr(p.az, 0) * Math.PI) / 180;
-        return [Math.cos(Math.atan2(Math.cos(a), -Math.sin(a))), Math.sin(Math.atan2(Math.cos(a), -Math.sin(a)))];
+        var dx = 0.5 - lxPos;
+        var dy = 0.55 - lyPos;
+        var len = Math.sqrt(dx * dx + dy * dy) || 1e-6;
+        return [dx / len, dy / len];
       })(),
       sectorHalf: (clamp(numOr(p.beamCone, 60), 5, 120) / 2) * (Math.PI / 180),
       sectorGeo: (function () {
         var cone = clamp(numOr(p.beamCone, 60), 5, 120);
-        var a2 = (numOr(p.az, 0) * Math.PI) / 180;
-        var axis2 = Math.atan2(Math.cos(a2), -Math.sin(a2));
+        var ddx = 0.5 - lxPos;
+        var ddy = 0.55 - lyPos;
+        var axis2 = Math.atan2(ddy, ddx);
         return shaftTrapezoid({ axis: axis2, coneDeg: cone, len: 0.85, near: 0.05 + (cone / 150) * 0.06 });
       })(),
       sectorCos: Math.cos((clamp(numOr(p.beamCone, 60), 5, 120) / 2) * (Math.PI / 180)),
       sectorCosOuter: Math.cos((clamp(numOr(p.beamCone, 60), 5, 120) / 2) * 1.25 * (Math.PI / 180)),
       coneOuterCos: Math.cos((Math.min(178, clamp(numOr(p.beamCone, 60), 5, 170) * 1.25) * Math.PI) / 180),
       spill: clamp(numOr(p.spill, 0.35), 0, 1),
+      // ---- 三维点光源（B+B2 模型）----
+      // 灯 = (x, y, z)：x/y 是点画面的位置，z 是景深（前后滑杆），没有"朝向"。
+      // 光的方向由"每像素指向灯"决定；扇形的轴 = 灯指向主体中心。
+      // 0 % = a normal working distance in front of the subject; the slider moves
+      // the lamp from almost in-plane (grazing) to well in front (frontal).
+      // A raw 0 would put the lamp *inside* the picture plane and light nothing.
+      lampZ: (0.55 + 0.45 * clamp(numOr(p.headZ, 0), -1, 1)) * Math.min(w, h),
+      lampZ0: 0.55 * Math.min(w, h),
+      fanAxis: (function () {
+        var dx = 0.5 - lxPos;
+        var dy = 0.55 - lyPos;
+        var len = Math.sqrt(dx * dx + dy * dy) || 1e-6;
+        return [dx / len, dy / len];
+      })(),
       lampAim: lampAimFor(lxPos, lyPos, az, el, p.headZ),
       lampAim0: lampAimFor(
         isFinite(numOr(p.lightX0, NaN)) ? numOr(p.lightX0, NaN) : lxPos,
@@ -1104,12 +1123,14 @@
         var dx = px - x;
         var rr = dx * dx + dy * dy + zL * zL;
         var r = Math.sqrt(rr);
-        // The light DIRECTION is the lamp head's aim — nothing else. Position only
-        // decides where the light lands (falloff centre + fan origin), so 转角/俯仰
-        // are a pure orientation and dragging 俯仰 no longer moves the lamp.
-        var lx = Lvec ? Lvec[0] : dx / r;
-        var ly = Lvec ? Lvec[1] : dy / r;
-        var lz = Lvec ? Lvec[2] : zL / r;
+        // 三维点光源：光的方向 = 每像素指向灯，z 就是景深。
+        // 灯在主体前（z>0）→ 面向观众的面亮（平光）；
+        // 灯在主体后（z<0）→ 面向观众的面暗、轮廓亮（逆光）。不需要"朝向"。
+        var dz2 = zL;                      // zL 现在承载景深（可正可负）
+        var r3 = Math.sqrt(dx * dx + dy * dy + dz2 * dz2) || 1;
+        var lx = dx / r3;
+        var ly = dy / r3;
+        var lz = dz2 / r3;
         // a head tilted away from the viewer makes the *effective* light
         // direction follow the head, so surfaces facing the camera go dark and
         // the silhouette lights up: that is a real back light
@@ -1333,12 +1354,8 @@
 
     // point-lamp model when we know where the lamp is
     if (prep.pointLight && isFinite(prep.lightX) && isFinite(prep.lightY)) {
-      // the lamp's *height* has to follow 灯头俯仰: with a fixed height the light
-      // always came from overhead, every face normal got the same N·L and the
-      // nose (or any local relief) simply vanished
-      var elZ = prep.L ? clamp(prep.L[2], 0, 1) : 0.7;
-      var lampH = 0.15 + 0.85 * elZ;
-      var zL = Math.max(0.22, Math.min(1, lampH)) * Math.min(w, h);
+      // 景深（灯头的 z 位置）。0 = 与主体同平面；正 = 在主体前；负 = 在主体后
+      var zL = numOr(prep.lampZ, 0);
       var px = prep.lightX * w;
       var py = prep.lightY * h;
       var px0 = (isFinite(prep.lightX0) ? prep.lightX0 : prep.lightX) * w;
@@ -1375,8 +1392,25 @@
           var nX = sx[i] / nlen2;
           var nY = sy[i] / nlen2;
           var nZ = 1 / nlen2;
-          // 新旧高光之差：目标光==原光时严格为 0（恒等），挪光时才有反光
-          var hdNew = nX * hpx + nY * hpy + nZ * hpz;
+          // 高光用"该像素指向灯"的半向量：点光源模型下 H 是逐像素的，
+          // 原来用全局 H（来自方位角）会让整片亮起、变成一层雾
+          var pi2 = i % w;
+          var pj2 = (i - pi2) / w;
+          var sdx2 = px - pi2;
+          var sdy2 = py - pj2;
+          var sdz2 = zL;
+          var sr2 = Math.sqrt(sdx2 * sdx2 + sdy2 * sdy2 + sdz2 * sdz2) || 1;
+          var hx2 = sdx2 / sr2;
+          var hy2 = sdy2 / sr2;
+          var hz2 = sdz2 / sr2;
+          var hvx2 = hx2;
+          var hvy2 = hy2;
+          var hvz2 = hz2 + 1;
+          var hlen2 = Math.sqrt(hvx2 * hvx2 + hvy2 * hvy2 + hvz2 * hvz2) || 1;
+          hvx2 /= hlen2;
+          hvy2 /= hlen2;
+          hvz2 /= hlen2;
+          var hdNew = nX * hvx2 + nY * hvy2 + nZ * hvz2;
           var hdOld = nX * h0x + nY * h0y + nZ * h0z;
           var pNew = hdNew > 0 ? Math.pow(hdNew, specExp) : 0;
           var pOld = hdOld > 0 ? Math.pow(hdOld, specExp) : 0;
@@ -1686,7 +1720,10 @@
             var sB = smoothB[y1 * mw + x0] + (smoothB[y1 * mw + x1] - smoothB[y1 * mw + x0]) * fx;
             bbGel = sA + (sB - sA) * fy;
           }
-          var litW = (bbGel - 0.5) * 2;
+          // take the *darker* of raw/smoothed: the blur bleeds bright neighbours
+          // into the shadow, and the gel then tinted the shadow side too
+          var bbGelUse = bbGel < bb ? bbGel : bb;
+          var litW = (bbGelUse - 0.5) * 2;
           if (litW < 0) litW = 0;
           else if (litW > 1) litW = 1;
           // a gel tints the lit side (the shadow side must stay neutral, which is
