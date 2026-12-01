@@ -5851,3 +5851,22 @@ aimU/aimV 改成通过参数传入。）
 - `node dev/integrity.cjs`：div 配平、按钮监听、dom 绑定全部通过；
 - 单独渲染工具卡（330px 宽）确认两列布局与短标签不溢出；
 - 106 项测试全绿。
+
+---
+
+## 203. 3.14.1：`display:grid` 在 UXP 里把整组按钮弄没了
+
+3.14 用 CSS Grid 做两列，结果你那边**只剩「一键打光」**，其余四个按钮都不见了。
+UXP 的 WebKit 版本对 `grid` 的支持不可靠（把这组布局算成零高），
+而面板里其它地方一直用的都是 **flex**。
+
+改成 flex：
+
+```css
+.toolgrid { display:flex; flex-wrap:wrap; gap:6px }
+.toolgrid .btn { flex: 1 1 46%; min-width:0 }
+```
+
+46% 是因为 50% 加 gap 会换行（先前试过 `calc(50% - 3px)` 也是一行一个）。
+
+本地单独渲染工具卡（330px 宽）确认恢复成两列：`读蒙版 | 重接` / `算新法线 | 更多 ▾`。
