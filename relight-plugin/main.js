@@ -2943,7 +2943,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.39.1";
+var BUILD = "3.39.2";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3223,6 +3223,7 @@ async function renderInto(d, layer, label, force, cap) {
   // detail to compute, and below it we would be throwing detail away
   var nativeW = (S.normals && S.normals.w) || (S.depth && S.depth.w) || 0;
   if (nativeW > applyCap) applyCap = Math.min(APPLY_LIGHTMAP_MAX, nativeW);
+  var outLightSize = "";
   var sc = Math.min(1, applyCap / Math.max(w, h));
   var lw = Math.max(16, Math.round(w * sc));
   var lh = Math.max(16, Math.round(h * sc));
@@ -3259,6 +3260,7 @@ async function renderInto(d, layer, label, force, cap) {
     if (!sField) {
       sField = RL.fieldFromLuminance(shadingAtMapSize(src, w, h, comps, lw, lh), lw, lh, sPrep);
     }
+    outLightSize = lw + "x" + lh;
     out = RL.applySoftLight(src, w, h, comps,
       RL.buildSoftLightMap(downsampleCached(sField, lw), sPrep), sPrep);
   }
@@ -3362,6 +3364,24 @@ async function renderInto(d, layer, label, force, cap) {
     changedMean = acc / ((out.length / comps) * 3);
   } catch (eDiff) {}
   S.lastRenderDelta = changedMean;
+  // A relight that changes every pixel by ~90 grey levels is not a relight: it is
+  // a blown-out wash (usually a size/mask misalignment). Refuse to write it and
+  // log every size involved so the next run can be diagnosed.
+  var srcSd = (S.srcStats && S.srcStats.sd) || 99;
+  if (changedMean > 80 && srcSd >= 3 && w * h > 1e6) {
+    previewLog("RENDER REJECTED meanΔ=" + changedMean.toFixed(1) +
+      " doc=" + w + "x" + h +
+      " lightmap=" + (outLightSize ? outLightSize : "?") +
+      " normals=" + (S.normals ? S.normals.w + "x" + S.normals.h : "none") +
+      " mask=" + (S.subject ? S.subject.w + "x" + S.subject.h : "none") +
+      " src=" + (S.src ? S.src.w + "x" + S.src.h : "none") +
+      " cone=" + Math.round(S.params.beamCone) + " el=" + Math.round(S.params.el) +
+      " inten=" + Math.round(S.params.intensity));
+    try {
+      layer.visible = wasVisible;
+    } catch (eVisR) {}
+    throw new Error("渲染结果异常（平均变化 " + changedMean.toFixed(0) + " 灰阶），已中止写入");
+  }
   // do NOT invalidate the full-res cache here: the source is read with this
   // layer hidden, so our own write does not change it. Invalidating here
   // defeated the cache entirely (every canvas render re-read 180 MB).
