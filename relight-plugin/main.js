@@ -3035,7 +3035,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.17.1";
+var BUILD = "3.17.2";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3086,6 +3086,30 @@ function setButtonsEnabled(on) {
  * afterwards (that is how "canvas preview shows nothing" gets explained).
  */
 var PREVIEW_LOG_MAX = 64 * 1024;
+/**
+ * Short diagnostic for the status line: where the lamp is, which way the light
+ * travels, and how much the subject changed — so "方向和结果对不上" can be read
+ * off a screenshot instead of guessed.
+ */
+function lightDiag() {
+  try {
+    var lx = typeof S.lightX === "number" ? S.lightX : 0.5;
+    var ly = typeof S.lightY === "number" ? S.lightY : 0.2;
+    var dx = 0.5 - lx;
+    var dy = 0.55 - ly;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var dir = (dx / len) > 0 ? "→" : "←";
+    var dirY = (dy / len) > 0 ? "↓" : "↑";
+    var hz = Number(S.params.headZ) || 0;
+    var d = typeof S.lastRenderDelta === "number" ? S.lastRenderDelta : -1;
+    return " · 灯(" + Math.round(lx * 100) + "%," + Math.round(ly * 100) + "%·" +
+      (hz < 0 ? "后" : hz > 0 ? "前" : "同层") + ") 主光" + dir + dirY +
+      " · 主体平均变化 " + (d >= 0 ? d.toFixed(1) : "?");
+  } catch (e) {
+    return "";
+  }
+}
+
 async function previewLog(msg) {
   try {
     var folder = await fsLocal.getDataFolder();
