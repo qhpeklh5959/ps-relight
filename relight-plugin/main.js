@@ -1432,6 +1432,8 @@ async function computeNormalsWithComfy() {
       });
       if (loadKey) wf[loadKey].inputs.image = name;
     }
+    var backendLabel = backend === "marigold" ? "Marigold V2"
+      : backend === "moge" ? "MoGe" : backend === "dsine" ? "DSINE" : backend;
     if (backend === "moge") {
       var mk = Object.keys(wf).find(function (k) {
         return wf[k].class_type === "LoadMoGeModel";
@@ -1441,7 +1443,7 @@ async function computeNormalsWithComfy() {
       }
     }
 
-    setStatus("④ 排队计算法线（" + backend + "）…");
+    setStatus("④ 排队计算法线（" + backendLabel + "）…");
     var promptId = await Comfy.queuePrompt(S.comfyUrl, wf);
     setStatus("⑤ 等待 ComfyUI 出图（" + promptId.slice(0, 8) + "）…");
     var image = await Comfy.waitForPrompt(S.comfyUrl, promptId, undefined, { timeoutMs: 300000, intervalMs: 1000 });
@@ -3035,7 +3037,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.20.0";
+var BUILD = "3.21.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -49,9 +49,107 @@
    *   moge   — MoGe geometry nodes (needs the MoGe weights)
    *   null   — nothing usable installed
    */
+  /** Pick a file from a combo's options by regex, else the default. */
+  function pickFile(objectInfo, node, field, re, fallback) {
+    var spec = objectInfo && objectInfo[node] && objectInfo[node].input &&
+      objectInfo[node].input.required && objectInfo[node].input.required[field];
+    // the schema puts the choices in spec[0] (array, or an index-keyed object);
+    // spec[1].options is the older shape — accept both
+    function toList(v) {
+      if (Array.isArray(v)) return v;
+      if (v && typeof v === "object") return Object.keys(v).map(function (k) { return v[k]; });
+      return [];
+    }
+    var list = toList(spec && spec[0]);
+    if (!list.length) list = toList(spec && spec[1] && spec[1].options);
+    var patterns = Array.isArray(re) ? re : [re];
+    for (var r = 0; r < patterns.length; r++) {
+      for (var i = 0; i < list.length; i++) {
+        if (patterns[r].test(String(list[i]))) return list[i];
+      }
+    }
+    return defaultsOf(objectInfo, node, field, fallback);
+  }
+
+  /**
+   * Official ComfyUI "Image Surface Normal Estimation (Marigold V2)" graph.
+   * Marigold V2 is a diffusion model: UNET + normals LoRA + normals VAE, one
+   * step at sigma 0.5, then MarigoldV2PostProcess(prediction="normals").
+   */
+  function marigoldWorkflow(imageName, objectInfo) {
+    return {
+      "1": { class_type: "LoadImage", inputs: { image: imageName, upload: "image" } },
+      "2": {
+        class_type: "UNETLoader",
+        inputs: {
+          // the Marigold V2 template runs on the qwen-image-edit UNET (int8 convrot
+          // variant, 19 GB); fall back to whatever qwen-image-edit is installed
+          unet_name: pickFile(objectInfo, "UNETLoader", "unet_name",
+            [/marigold.*unet/i, /qwen_image_edit.*int8/i, /qwen_image_edit/i, /qwen/i],
+            defaultsOf(objectInfo, "UNETLoader", "unet_name", "")),
+          weight_dtype: "default"
+        }
+      },
+      "3": {
+        class_type: "LoraLoaderModelOnly",
+        inputs: {
+          lora_name: pickFile(objectInfo, "LoraLoaderModelOnly", "lora_name",
+            /marigold.*norm/i, "marigold_v2_normals.safetensors"),
+          strength_model: 1,
+          model: ["2", 0]
+        }
+      },
+      "4": {
+        class_type: "ModelSamplingAuraFlow",
+        inputs: { shift: 1.73, sampling: "img_to_img_velocity", model: ["3", 0] }
+      },
+      "5": {
+        class_type: "ConditioningLoader",
+        inputs: {
+          conditioning_name: pickFile(objectInfo, "ConditioningLoader", "conditioning_name",
+            /marigold.*norm/i, "marigold_v2_normals_conditioning.safetensors")
+        }
+      },
+      "6": {
+        class_type: "VAELoader",
+        inputs: {
+          vae_name: pickFile(objectInfo, "VAELoader", "vae_name",
+            /marigold.*norm/i, "marigold_v2_normals_vae.safetensors")
+        }
+      },
+      "7": { class_type: "DisableNoise", inputs: {} },
+      "8": { class_type: "KSamplerSelect", inputs: { sampler_name: "euler" } },
+      "9": { class_type: "BasicGuider", inputs: { model: ["4", 0], conditioning: ["5", 0] } },
+      "10": { class_type: "ManualSigmas", inputs: { sigmas: "0.5, 0" } },
+      "11": { class_type: "VAEEncode", inputs: { pixels: ["1", 0], vae: ["6", 0] } },
+      "12": {
+        class_type: "SamplerCustomAdvanced",
+        inputs: {
+          noise: ["7", 0], guider: ["9", 0], sampler: ["8", 0],
+          sigmas: ["10", 0], latent_image: ["11", 0]
+        }
+      },
+      "13": { class_type: "VAEDecode", inputs: { samples: ["12", 0], vae: ["6", 0] } },
+      "14": {
+        class_type: "MarigoldV2PostProcess",
+        inputs: { prediction: "normals", image: ["13", 0] }
+      },
+      "15": {
+        class_type: "SaveImage",
+        inputs: { images: ["14", 0], filename_prefix: "relight_normals" }
+      }
+    };
+  }
+
   function detectBackend(objectInfo) {
     if (!objectInfo) return null;
     if (objectInfo["DSINE-NormalMapPreprocessor"]) return "dsine";
+    // Marigold V2 first: it is the best normal estimator of the three, and the
+    // official template only needs core nodes, so it is cheap to check
+    if (objectInfo["MarigoldV2PostProcess"] && objectInfo["UNETLoader"] &&
+        objectInfo["LoraLoaderModelOnly"] && objectInfo["ConditioningLoader"]) {
+      return "marigold";
+    }
     if (objectInfo["MoGeInference"] && objectInfo["MoGeRender"]) return "moge";
     if (objectInfo["DA3Inference"] && objectInfo["DA3Render"]) return "da3";
     return null;
@@ -67,6 +165,7 @@
 
   /** Workflow for the backend we found, using that node pack's own defaults. */
   function buildWorkflow(backend, imageName, objectInfo) {
+    if (backend === "marigold") return marigoldWorkflow(imageName, objectInfo);
     if (backend === "moge") {
       return {
         "1": { class_type: "LoadImage", inputs: { image: imageName, upload: "image" } },
@@ -198,6 +297,7 @@
   return {
     defaultWorkflow: defaultWorkflow,
     detectBackend: detectBackend,
+    marigoldWorkflow: marigoldWorkflow,
     buildWorkflow: buildWorkflow,
     objectInfo: objectInfo,
     uploadImage: uploadImage,

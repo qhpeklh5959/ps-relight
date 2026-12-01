@@ -6200,3 +6200,41 @@ var sizes = [8192, 4096, 3072, 2048, 1536, 1024];
 [ 算法线 ] [ 重载      ]
 [        更多 ▾         ]
 ```
+
+---
+
+## 215. 3.21.0：法线改成 **Marigold V2**（之前用的是 MoGe，因为后端检测里根本没有 Marigold）
+
+### 为什么之前是 MoGe
+
+`detectBackend()` 的顺序是 `DSINE → MoGe → DA3`，**Marigold 不在列表里**。
+而你的 Marigold 是 ComfyUI 官方的 **Marigold V2 模板**（子图形式），
+用核心节点搭的：`UNETLoader + LoraLoaderModelOnly + ModelSamplingAuraFlow +
+ConditioningLoader + VAELoader + DisableNoise + KSamplerSelect + BasicGuider +
+ManualSigmas + SamplerCustomAdvanced + VAEEncode + VAEDecode + MarigoldV2PostProcess`。
+
+### 现在
+
+新增 `marigold` 后端，**优先级最高**（高于 MoGe），按官方模板拼图：
+
+```
+UNETLoader(qwen_image_edit_2509_int8_convrot)
+ → LoraLoaderModelOnly(marigold_v2_normals) → ModelSamplingAuraFlow(shift 1.73)
+ConditioningLoader(marigold_v2_normals_conditioning) + VAELoader(marigold_v2_normals_vae)
+ → VAEEncode → SamplerCustomAdvanced(DisableNoise, BasicGuider, euler, sigmas "0.5, 0")
+ → VAEDecode → MarigoldV2PostProcess(prediction="normals") → SaveImage
+```
+
+模型文件用正则从 `/object_info` 的选项里挑（也修好了 ComfyUI 把选项返回成
+**下标对象**时读不到的问题），四个文件都验证存在：
+`qwen_image_edit_2509_int8_convrot` / `marigold_v2_normals` /
+`marigold_v2_normals_conditioning` / `marigold_v2_normals_vae`。
+
+### 端到端实测（真的跑了你的 ComfyUI）
+
+```
+上传 relight_test.png → 排队 → 完成 用时 8.0s
+输出 512×336 · 通道均值 R97 G160 B230 · 偏蓝像素 79% → 是正常法线图
+```
+
+状态栏现在会写「排队计算法线（**Marigold V2**）」。
