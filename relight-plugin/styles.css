@@ -881,9 +881,11 @@ body {
   margin: 0 4% 6px 0;
   vertical-align: top;
   font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* no ellipsis: UXP clipped 算新法线 to 算新法 — better to shrink the font and
+     wrap than to truncate a label */
+  white-space: normal;
+  line-height: 1.15;
+  font-size: 12px;
 }
 .toolgrid .btn.wide {
   width: 92%;
