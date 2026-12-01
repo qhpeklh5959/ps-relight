@@ -1816,6 +1816,18 @@
             var push = (Math.pow(intenA, 1.3) - 1) * 0.14 * (bb - 0.5) * 2 * opEff;
             if (push > 0) val += (1 - val) * Math.min(0.9, push);
           }
+          // Soft-lift: compress *how much* this render raised the pixel, never the
+          // pixel itself — so identity stays exact, while a near-white dress no
+          // longer slams into 255 (the clip boundary was the razor terminator).
+          var srcV = src[q + ci] / 255;
+          var lift = val - srcV;
+          if (lift > 0.02) {
+            var head = Math.max(0.03, 0.995 - srcV);   // never reach 255
+            val = srcV + head * (1 - Math.exp(-lift / head));
+          } else if (val > 0.995 && srcV < 0.99) {
+            // guard: a bright-but-not-white pixel must not be pushed to pure white
+            val = 0.995;
+          }
           out[q + ci] = val <= 0 ? 0 : val >= 1 ? 255 : (val * 255 + 0.5) | 0;
         }
         if (comps === 4) out[q + 3] = src[q + 3];
