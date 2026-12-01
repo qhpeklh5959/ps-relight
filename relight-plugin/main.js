@@ -592,6 +592,33 @@ function paintLightPin() {
   pin.style.display = "block";
   pin.style.left = Math.round(x) + "px";
   pin.style.top = Math.round(y) + "px";
+  // an arrow showing where the head is aimed: without it, dragging 灯头朝向 felt
+  // like nothing happened
+  var arrow = document.getElementById("aim-arrow");
+  var arrowHead = document.getElementById("aim-arrow-head");
+  if (arrow && arrowHead) {
+    var aAz = (Number(S.params.az) * Math.PI) / 180;
+    var aEl = (Number(S.params.el) * Math.PI) / 180;
+    var dirX = Math.sin(aAz) * Math.cos(aEl);
+    var dirY = -Math.cos(aAz) * Math.cos(aEl);
+    var len = Math.min(ir.width, ir.height) * 0.35;
+    var ax0 = ir.left - wr.left + ir.width * lx;
+    var ay0 = ir.top - wr.top + ir.height * ly;
+    var ax1 = ax0 + dirX * len;
+    var ay1 = ay0 + dirY * len;
+    arrow.setAttribute("x1", ax0.toFixed(1));
+    arrow.setAttribute("y1", ay0.toFixed(1));
+    arrow.setAttribute("x2", ax1.toFixed(1));
+    arrow.setAttribute("y2", ay1.toFixed(1));
+    var ang = Math.atan2(ay1 - ay0, ax1 - ax0);
+    var hx = ax1;
+    var hy = ay1;
+    var hs = 9;
+    arrowHead.setAttribute("points",
+      hx.toFixed(1) + "," + hy.toFixed(1) + " " +
+      (hx - hs * Math.cos(ang - 0.45)).toFixed(1) + "," + (hy - hs * Math.sin(ang - 0.45)).toFixed(1) + " " +
+      (hx - hs * Math.cos(ang + 0.45)).toFixed(1) + "," + (hy - hs * Math.sin(ang + 0.45)).toFixed(1));
+  }
   // … but the cone must start where the *shafts* start, or the two disagree
   paintBeam(trueX, trueY, ir, wr);
 }
@@ -3096,7 +3123,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.33.0";
+var BUILD = "3.34.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

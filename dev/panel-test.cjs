@@ -393,6 +393,21 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     }
   }
 
+  // 拖「灯头朝向」必须改变预览（之前"拖了没感觉"）
+  {
+    const S9 = context.S;
+    S9.src = S9.src || context.S.src;
+    S9.params.az = 45;
+    context.schedulePreview(0);
+    await tick(60);
+    const a = String(registry.get("preview").src || "").slice(-80);
+    S9.params.az = 225;
+    context.schedulePreview(0);
+    await tick(60);
+    const b = String(registry.get("preview").src || "").slice(-80);
+    ok("the head aim slider changes the preview", a !== b, "45 vs 225");
+  }
+
   ok("fine sliders sit in the light card", registry.get("light-fine").children.length === 5, registry.get("light-fine").children.length + " rows");
   ok("the rest stay in the params card", registry.get("sliders").children.length === 17, registry.get("sliders").children.length + " rows");
 

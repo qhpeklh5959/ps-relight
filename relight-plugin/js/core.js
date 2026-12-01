@@ -1217,7 +1217,7 @@
         var gdx = headL[0];
         var gdy = headL[1];
         var gdz = headL[2];
-        var DIRBLEND = 0.6;
+        var DIRBLEND = 0.75;   // the head aim dominates: the slider must be felt
         if (farDir) {
           // distant lamp: every pixel sees the same direction (parallel rays)
           lx = -farDir[0];
