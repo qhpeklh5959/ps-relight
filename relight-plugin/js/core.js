@@ -536,7 +536,10 @@
       subjectMask: p.subjectMask || null,
       maskFeather: clamp(numOr(p.maskFeather, 0.35), 0, 1),
       tyndall: clamp(numOr(p.tyndall, 0), 0, 1),
-      softFine: numOr(p.softFine, 0.5),
+      // 材质感 = how closely the shading follows the normal map's micro geometry
+      // (0 = smooth/plastic, 100 = every ridge shows). It used to be a highlight
+      // tightness knob, which read as "nothing happened".
+      softFine: numOr(p.softFine, 0.15 + 1.25 * clamp(numOr(p.material, 60) / 100, 0, 1)),
       softOpacity: clamp(numOr(p.softOpacity, 0.75), 0, 1),
       softGain: clamp(numOr(p.softGain, 0.6), 0.05, 3),
       beamCount: clamp(numOr(p.beamCount, 3), 1, 12),
@@ -1634,12 +1637,13 @@
       if (!(prep.softFine >= 0) || prep.softFine > 0) {
         var fineR = Math.max(1, Math.round(Math.min(w, h) * 0.0035));
         var fineLow = blur(b, w, h, fineR);
-        var fineAmt = numOr(prep.softFine, 0.5);
+        var fineAmt = numOr(prep.softFine, 0.55);
         if (fineAmt > 0) {
           for (var fi = 0; fi < n; fi++) {
             var d = b[fi] - fineLow[fi];
-            if (d > 0.04) d = 0.04;
-            else if (d < -0.04) d = -0.04;
+            var limD = 0.02 + 0.05 * Math.min(1.6, fineAmt);
+            if (d > limD) d = limD;
+            else if (d < -limD) d = -limD;
             var vf = b[fi] + d * fineAmt;
             b[fi] = vf < 0 ? 0 : vf > 1 ? 1 : vf;
           }
