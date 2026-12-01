@@ -7904,3 +7904,36 @@ Marigold 在暗部（脸、头发）估出的法线有大量**斑点**，材质�
 - 全 3×3 中值太慢（8.2 s），改成**可分离中值**（两次 median-of-3）→ 307 ms；
 - 模糊用积分式盒式滤波（先横后纵），约 190 ms；
 - 失败会写日志 `denoise failed: …`，不影响载入。
+
+---
+
+## 270. 3.59.1：给"重载后自动接法线"加日志（先查清为什么不接）
+
+### 现状
+
+`refresh()` 里本来就有自动采纳：
+
+```
+var adopted = await adoptDocumentAssets();
+if (adopted) setStatus("已自动接上文档里的法线…")
+```
+
+`adoptDocumentAssets` 的第 2 步会找名字含 `法线 / normal / nrm` 的图层 → 调
+`loadDepthFromLayer()` 读像素、建场、`updateDepthInfo()`。
+
+### 但日志里看不到它到底做了什么
+
+所以在采纳路径上加了三行日志：
+
+```
+adopt: layers=6 target=Relight 法线
+adopt: result normals=2731x4096 depth=0
+adopt: skipped (normals/depth already loaded)
+```
+
+以及 `loadDepthFromLayer` 抛错时记 `adopt: loadDepthFromLayer failed: …`。
+
+### 下一步（等你重载一次）
+
+重载后看状态栏是否出现「已自动接上文档里的法线…」，并把 `relight-preview.log`
+末尾的 `adopt:` 行发我 —— 就能确定是"没找到图层""读失败"还是"已经加载过"。

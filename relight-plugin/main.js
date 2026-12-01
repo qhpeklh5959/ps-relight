@@ -2913,10 +2913,19 @@ async function adoptDocumentAssets(force) {
         }
       }
     } catch (eList) {}
+    previewLog("adopt: layers=" + ((d.layers || []).length) + " target=" + (target ? target.name : "none"));
     if (target) {
-      await loadDepthFromLayer(target);
+      try {
+        await loadDepthFromLayer(target);
+      } catch (eLoad) {
+        previewLog("adopt: loadDepthFromLayer failed: " + errText(eLoad));
+      }
       if (S.normals || S.depth) didSomething = true;
+      previewLog("adopt: result normals=" + (S.normals ? S.normals.w + "x" + S.normals.h : "0") +
+        " depth=" + (S.depth ? S.depth.w + "x" + S.depth.h : "0"));
     }
+  } else {
+    previewLog("adopt: skipped (normals/depth already loaded)");
   }
   return didSomething;
 }
@@ -3060,7 +3069,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.59.0";
+var BUILD = "3.59.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
