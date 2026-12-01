@@ -3035,7 +3035,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.17.0";
+var BUILD = "3.17.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3282,7 +3282,7 @@ async function renderInto(d, layer, label, force) {
 
   // apply: use the normals' own resolution (up to 4096) so 4096-level detail is
   // not thrown away by the preview cap
-  var applyCap = APPLY_LIGHTMAP_MAX;
+  var applyCap = S.applyCapOverride || APPLY_LIGHTMAP_MAX;
   // keep the working set bounded: 8192×5461 measured 1.5 GB / 8.7 s in node, so
   // cap the pixel count and let the caller stay responsive
   var budgetScale = Math.sqrt(APPLY_PIXEL_BUDGET / Math.max(1, w * h));
@@ -4003,7 +4003,28 @@ async function apply(opts) {
         }
         traceMark("apply:stamp");
         var layer = (opts && opts.layer) || (await stampVisible(d));
-        await renderInto(d, layer, "Relight 打光");
+        try {
+          // force: a fresh layer + the same signature as the last canvas preview
+          // used to skip the write and leave this layer EMPTY
+          await renderInto(d, layer, "Relight 打光", true);
+        } catch (eBig) {
+          // a 5000+ px light map can blow UXP's memory; retry once at preview
+          // resolution instead of leaving an EMPTY 「Relight 打光」 layer behind
+          previewLog("apply big render FAILED: " + errText(eBig) + " | " + (eBig && eBig.stack || ""));
+          try {
+            S.applyCapOverride = LIGHTMAP_MAX;
+            await renderInto(d, layer, "Relight 打光", true);
+            setStatus("高分辨率渲染失败，已按 " + LIGHTMAP_MAX + " 分辨率应用（内存不足导致）", "ok");
+          } catch (eSmall) {
+            previewLog("apply fallback FAILED: " + errText(eSmall) + " | " + (eSmall && eSmall.stack || ""));
+            try {
+              await layer.delete();
+            } catch (eDelA) {}
+            throw eBig;
+          } finally {
+            S.applyCapOverride = 0;
+          }
+        }
       },
       { commandName: "Relight 应用" }
     );
