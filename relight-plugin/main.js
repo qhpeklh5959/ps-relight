@@ -600,8 +600,8 @@ function paintLightPin() {
   if (arrow && arrowHead) {
     var aAz = (Number(S.params.az) * Math.PI) / 180;
     var aEl = (Number(S.params.el) * Math.PI) / 180;
-    var dirX = Math.sin(aAz) * Math.cos(aEl);
-    var dirY = -Math.cos(aAz) * Math.cos(aEl);
+    var dirX = -Math.sin(aAz) * Math.cos(aEl);
+    var dirY = Math.cos(aAz) * Math.cos(aEl);
     var len = Math.min(ir.width, ir.height) * 0.35;
     var ax0 = ir.left - wr.left + ir.width * lx;
     var ay0 = ir.top - wr.top + ir.height * ly;
@@ -684,7 +684,11 @@ function paintBeam(x, y, ir, wr) {
   // picture itself shows position + direction + spread (the sphere is gone).
   var aAz = (Number(S.params.az) * Math.PI) / 180;
   var aEl = (Number(S.params.el) * Math.PI) / 180;
-  var axis = Math.atan2(-Math.cos(aAz) * Math.cos(aEl), Math.sin(aAz) * Math.cos(aEl));
+  // L points *towards* the lamp; the beam travels along −L. Both the wedge and
+  // the arrow must show the travel direction, or they contradict the shading.
+  var trX = -Math.sin(aAz) * Math.cos(aEl);
+  var trY = Math.cos(aAz) * Math.cos(aEl);
+  var axis = Math.atan2(trY, trX);
   var coneA = clamp(S.params.beamCone, 5, 150);
   var geo = RL.shaftTrapezoid({
     axis: axis,
@@ -2939,7 +2943,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.38.1";
+var BUILD = "3.39.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
