@@ -903,13 +903,17 @@ body {
      basis are ignored by UXP, which is what stacked the buttons. */
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
+  /* nowrap: each grid row holds exactly the two buttons written in the HTML.
+     With `wrap` the inherited `margin-right: 7px` on .btn made the two children
+     need 50%+7px each, so the second one always wrapped to the next line. */
+  flex-wrap: nowrap;
   gap: 6px;
   margin: 6px 0 0;
 }
 .toolgrid > .btn {
   flex: 1 1 0;
   min-width: 0;
+  margin-right: 0;
   font-size: 12px;
   white-space: normal;
   line-height: 1.15;

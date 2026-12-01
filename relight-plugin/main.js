@@ -667,13 +667,15 @@ function paintLightPin() {
   var ov = document.getElementById("beam-overlay");
   var ovX = 0;
   var ovY = 0;
-  if (ov) {
+  if (ov && wr.width > 0 && wr.height > 0) {
     ovX = ir.left - wr.left;
     ovY = ir.top - wr.top;
     ov.style.left = ovX + "px";
     ov.style.top = ovY + "px";
-    ov.style.width = ir.width + "px";
-    ov.style.height = ir.height + "px";
+    // percentages of the stage: they can never exceed the card, while a px width
+    // measured before layout could be five times the panel and scroll it sideways
+    ov.style.width = Math.max(1, Math.min(100, (ir.width / wr.width) * 100)) + "%";
+    ov.style.height = Math.max(1, Math.min(100, (ir.height / wr.height) * 100)) + "%";
   }
   // an arrow showing where the head is aimed: without it, dragging 灯头朝向 felt
   // like nothing happened
@@ -3087,7 +3089,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.54.2";
+var BUILD = "3.54.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
