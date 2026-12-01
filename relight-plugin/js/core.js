@@ -1335,9 +1335,16 @@
         var spot = spill * 0.35 + (1 - spill * 0.35) * lobe * cone;
         // 光照范围 = 光能照多远（穿透深度）：小范围只在灯附近有光，大范围衰减很慢
         var reach = (0.38 + 1.5 * softW) * Math.min(w, h);
-        // 2D distance from the lamp: the old rr carried zL² as a constant bias,
-        // which flattened the falloff across the whole frame
-        var d2 = dx * dx + dy * dy;
+        // Falloff measured from the SUBJECT, not from the lamp: a lamp parked at
+        // the top-right made the pool hot in the corner and dark on the person,
+        // which read as "the lit area is somewhere else". The cone already
+        // decides *where* the light goes; this decides how it fades with distance
+        // from the place it is aimed at.
+        var tgtX = numOr(aimU, 0.5) * w;
+        var tgtY = numOr(aimV, 0.55) * h;
+        var tdx = x - tgtX;
+        var tdy = y - tgtY;
+        var d2 = tdx * tdx + tdy * tdy;
         var att = 1 / (1 + d2 / (reach * reach) * 0.9);
         void invZ2;
         // strict 2D sector: the pool must be the fan, not a disc around the lamp
