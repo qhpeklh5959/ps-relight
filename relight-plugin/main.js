@@ -100,7 +100,7 @@ var SLIDERS = [
   { key: "headZ", label: "景深 前/后", min: -100, max: 100, step: 5, def: 0, inLight: true, fmt: function (v) { return v === 0 ? "同层" : (v > 0 ? "前 " : "后 ") + Math.abs(Math.round(v)) + "%"; } },
   { key: "beamCone", label: "光束张角", min: 5, max: 120, step: 5, def: 60, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
   { key: "coneDeg", label: "光照范围", min: 0, max: 100, step: 5, def: 50, inLight: true, fmt: function (v) { return v === 0 ? "聚光" : v >= 100 ? "大面光" : Math.round(v) + "%"; } },
-  { key: "hazeDepth", label: "景深雾", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "hazeDepth", label: "空气雾", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "beamCount", label: "光柱数", min: 1, max: 12, step: 1, def: 3, fmt: function (v) { return Math.round(v) + " 道"; } },
   { key: "tyndall", label: "丁达尔", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "shadow", label: "投影", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
@@ -3087,7 +3087,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.61.3";
+var BUILD = "3.61.4";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
