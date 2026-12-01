@@ -629,54 +629,6 @@ function paintLightPin() {
   pin.style.display = "block";
   pin.style.left = Math.round(x) + "px";
   pin.style.top = Math.round(y) + "px";
-  // Draw the subject mask's bounding box on the picture: if the mask is offset,
-  // this box will visibly sit somewhere else than the person.
-  var mbox = document.getElementById("mask-box");
-  if (mbox) {
-    if (S.subject && S.subject.w > 1 && S.subject.data) {
-      var mw = S.subject.w;
-      var mh = S.subject.h;
-      var x0 = mw, y0 = mh, x1 = 0, y1 = 0, hits = 0;
-      for (var yy2 = 0; yy2 < mh; yy2 += 2) {
-        for (var xx2 = 0; xx2 < mw; xx2 += 2) {
-          if (S.subject.data[yy2 * mw + xx2] < 0.5) continue;
-          hits++;
-          if (xx2 < x0) x0 = xx2;
-          if (xx2 > x1) x1 = xx2;
-          if (yy2 < y0) y0 = yy2;
-          if (yy2 > y1) y1 = yy2;
-        }
-      }
-      if (hits > 20) {
-        var bx0 = (ir.left - wr.left - ovX) + ir.width * (x0 / mw);
-        var by0 = (ir.top - wr.top - ovY) + ir.height * (y0 / mh);
-        mbox.setAttribute("x", bx0.toFixed(1));
-        mbox.setAttribute("y", by0.toFixed(1));
-        mbox.setAttribute("width", ((x1 - x0) / mw * ir.width).toFixed(1));
-        mbox.setAttribute("height", ((y1 - y0) / mh * ir.height).toFixed(1));
-        mbox.setAttribute("opacity", "0.9");
-      } else {
-        mbox.setAttribute("opacity", "0");
-      }
-    } else {
-      mbox.setAttribute("opacity", "0");
-    }
-  }
-  // keep the beam overlay exactly over the picture: drawn on the whole stage it
-  // spilled over the "对比原图" tag and the card padding
-  var ov = document.getElementById("beam-overlay");
-  var ovX = 0;
-  var ovY = 0;
-  if (ov && wr.width > 0 && wr.height > 0) {
-    ovX = ir.left - wr.left;
-    ovY = ir.top - wr.top;
-    ov.style.left = ovX + "px";
-    ov.style.top = ovY + "px";
-    // percentages of the stage: they can never exceed the card, while a px width
-    // measured before layout could be five times the panel and scroll it sideways
-    ov.style.width = Math.max(1, Math.min(100, (ir.width / wr.width) * 100)) + "%";
-    ov.style.height = Math.max(1, Math.min(100, (ir.height / wr.height) * 100)) + "%";
-  }
   // an arrow showing where the head is aimed: without it, dragging 灯头朝向 felt
   // like nothing happened
   var arrow = document.getElementById("aim-arrow");
@@ -687,8 +639,8 @@ function paintLightPin() {
     var dirX = -Math.sin(aAz) * Math.cos(aEl);
     var dirY = Math.cos(aAz) * Math.cos(aEl);
     var len = Math.min(ir.width, ir.height) * 0.35;
-    var ax0 = (ir.left - wr.left - ovX) + ir.width * lx;
-    var ay0 = (ir.top - wr.top - ovY) + ir.height * ly;
+    var ax0 = ir.left - wr.left + ir.width * lx;
+    var ay0 = ir.top - wr.top + ir.height * ly;
     var ax1 = ax0 + dirX * len;
     var ay1 = ay0 + dirY * len;
     arrow.setAttribute("x1", ax0.toFixed(1));
@@ -764,9 +716,6 @@ function paintBeam(x, y, ir, wr) {
   if (!dom.beamShape) dom.beamShape = el("beam-shape");
   var shape = dom.beamShape;
   if (!shape) return;
-  // the SVG now sits exactly on the picture, so its contents are image-relative
-  var ovX = ir.left - wr.left;
-  var ovY = ir.top - wr.top;
   // The beam is drawn along the lamp HEAD's aim with the current 张角, so the
   // picture itself shows position + direction + spread (the sphere is gone).
   var aAz = (Number(S.params.az) * Math.PI) / 180;
@@ -795,10 +744,10 @@ function paintBeam(x, y, ir, wr) {
   var p4 = [x + Math.cos(axis) * lenPx + nx1 * farPx, y + Math.sin(axis) * lenPx + ny1 * farPx];
   shape.setAttribute(
     "points",
-    Math.round(p1[0] - ovX) + "," + Math.round(p1[1] - ovY) + " " +
-      Math.round(p4[0] - ovX) + "," + Math.round(p4[1] - ovY) + " " +
-      Math.round(p3[0] - ovX) + "," + Math.round(p3[1] - ovY) + " " +
-      Math.round(p2[0] - ovX) + "," + Math.round(p2[1] - ovY)
+    Math.round(p1[0]) + "," + Math.round(p1[1]) + " " +
+      Math.round(p4[0]) + "," + Math.round(p4[1]) + " " +
+      Math.round(p3[0]) + "," + Math.round(p3[1]) + " " +
+      Math.round(p2[0]) + "," + Math.round(p2[1])
   );
   var sp = typeof S.params.coneDeg === "number" ? S.params.coneDeg : 50;
   shape.setAttribute("fill-opacity", (0.14 - sp * 0.0008).toFixed(2));
@@ -3089,7 +3038,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.54.3";
+var BUILD = "3.55.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
