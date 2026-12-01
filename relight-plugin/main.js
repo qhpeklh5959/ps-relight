@@ -2943,7 +2943,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.39.0";
+var BUILD = "3.39.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3531,8 +3531,21 @@ async function updateCanvasPreview(forceWrite) {
   try {
     await core.executeAsModal(
       async function () {
-        var freshLayer = !S.previewLayerId || !layerExists(d, S.previewLayerId);
+        // Always start from a brand-new layer: writing into a layer that already
+        // held a previous preview could composite the two (the "ghost copy of the
+        // subject" artifact). Deleting is cheap next to the render itself.
+        if (S.previewLayerId) {
+          try {
+            await removePreviewLayer(d);
+          } catch (eRmPrev) {}
+          S.previewLayerId = 0;
+        }
+        var freshLayer = true;
         var layer = await ensurePreviewLayer(d);
+        try {
+          previewLog("preview layer bounds " + JSON.stringify(layer.bounds) +
+            " doc " + docSize(d).w + "x" + docSize(d).h);
+        } catch (eB) {}
         if (!layer) throw new Error("预览图层未建立");
         try {
           await renderInto(d, layer, "Relight 预览", freshLayer || !!forceWrite, CANVAS_LIGHTMAP_MAX);
