@@ -593,6 +593,39 @@ function paintLightPin() {
   pin.style.display = "block";
   pin.style.left = Math.round(x) + "px";
   pin.style.top = Math.round(y) + "px";
+  // Draw the subject mask's bounding box on the picture: if the mask is offset,
+  // this box will visibly sit somewhere else than the person.
+  var mbox = document.getElementById("mask-box");
+  if (mbox) {
+    if (S.subject && S.subject.w > 1 && S.subject.data) {
+      var mw = S.subject.w;
+      var mh = S.subject.h;
+      var x0 = mw, y0 = mh, x1 = 0, y1 = 0, hits = 0;
+      for (var yy2 = 0; yy2 < mh; yy2 += 2) {
+        for (var xx2 = 0; xx2 < mw; xx2 += 2) {
+          if (S.subject.data[yy2 * mw + xx2] < 0.5) continue;
+          hits++;
+          if (xx2 < x0) x0 = xx2;
+          if (xx2 > x1) x1 = xx2;
+          if (yy2 < y0) y0 = yy2;
+          if (yy2 > y1) y1 = yy2;
+        }
+      }
+      if (hits > 20) {
+        var bx0 = ir.left - wr.left + ir.width * (x0 / mw);
+        var by0 = ir.top - wr.top + ir.height * (y0 / mh);
+        mbox.setAttribute("x", bx0.toFixed(1));
+        mbox.setAttribute("y", by0.toFixed(1));
+        mbox.setAttribute("width", ((x1 - x0) / mw * ir.width).toFixed(1));
+        mbox.setAttribute("height", ((y1 - y0) / mh * ir.height).toFixed(1));
+        mbox.setAttribute("opacity", "0.9");
+      } else {
+        mbox.setAttribute("opacity", "0");
+      }
+    } else {
+      mbox.setAttribute("opacity", "0");
+    }
+  }
   // an arrow showing where the head is aimed: without it, dragging 灯头朝向 felt
   // like nothing happened
   var arrow = document.getElementById("aim-arrow");
@@ -2943,7 +2976,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.42.0";
+var BUILD = "3.43.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
