@@ -2064,15 +2064,24 @@
     }
 
     if (numOr(prep.hazeStrength, 0) > 0.001) {
-      var hz = clamp(numOr(prep.hazeStrength, 0), 0, 1) * 0.25 * turnK;
+      // 雾只是"远处空气更厚"的一点点提亮。原来 0.25 的系数会把整幅提亮 +43 灰阶，
+      // 画面发灰；0.025 才是雾，不是蒙一层纱。
+      var hz = clamp(numOr(prep.hazeStrength, 0), 0, 1) * 0.025 * turnK;
       var lx0 = numOr(prep.lightX, 0.5);
       var ly0 = numOr(prep.lightY, 0.5);
+      var mk2 = prep.subjectMask;
       for (var y = 0; y < h; y++) {
         for (var x = 0; x < w; x++) {
           var ddx = x / w - lx0;
           var ddy = y / h - ly0;
           var dd = Math.sqrt(ddx * ddx + ddy * ddy);
-          out[y * w + x] += hz * Math.min(1, dd) * 0.5;
+          var hzv = hz * Math.min(1, dd) * 0.5;
+          if (mk2) {
+            var gx2 = Math.min(mk2.w - 1, Math.max(0, Math.round((x / w) * (mk2.w - 1))));
+            var gy2 = Math.min(mk2.h - 1, Math.max(0, Math.round((y / h) * (mk2.h - 1))));
+            hzv *= 1 - clamp(mk2.data[gy2 * mk2.w + gx2], 0, 1);
+          }
+          out[y * w + x] += hzv;
         }
       }
     }
