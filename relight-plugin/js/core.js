@@ -1047,28 +1047,17 @@
         var nx3 = x3 / w - lampX;
         var u3 = nx3 * -ay + ny3 * ax;      // across the band
         var v3 = nx3 * ax + ny3 * ay;       // along the light
-        // Discrete shafts: split the band into `count` slots and light only the
-        // middle 55% of each slot, so gaps appear between the rays (this is what
-        // 光柱数 is for; the old single band just read as fog).
-        var rayN = Math.max(1, Math.round(numOr(o.count, 4)));
-        var slot = (2 * halfW) / rayN;
-        var slotIdx = Math.floor((u3 + halfW) / Math.max(1e-5, slot));
-        if (slotIdx < 0 || slotIdx >= rayN) continue;
-        var localU = (u3 + halfW) - slotIdx * slot - slot * 0.5;
-        var rayW = slot * 0.34;
-        if (Math.abs(localU) > rayW) continue;
+        // 分层云彩 + 沿光动感模糊：不做"切片"，一条带子里靠云絮自己分层
+        var across = Math.abs(u3) / Math.max(1e-4, halfW);
+        // penumbra in normalised units (2.2 % of the frame) so the edge never cuts
+        var pen = 0.022;
+        var edgeA = 1 - smoothStep01((Math.abs(u3) - (halfW - pen)) / Math.max(1e-4, pen));
         var along = v3 / Math.max(0.05, reach);
         if (along < -0.55 || along > 1 + softE) continue;
-        // penumbra in PIXELS, not a fraction of the ray: on a narrow ray the old
-        // 22 %-of-half-width ramp was a couple of pixels, so the shaft edges read
-        // as cut with scissors
-        // localU is normalised to the frame, so the penumbra must be too
-        var pen = 0.022;
-        var edgeA = 1 - smoothStep01((Math.abs(localU) - (rayW - pen)) / Math.max(1e-4, pen));
+        if (across > 1.02) continue;
         if (edgeA <= 0.001) continue;
-        // each shaft gets its own brightness so they do not look stamped
-        var raySeed = (slotIdx * 2654435761) % 1000 / 1000;
-        var rayGain = 0.55 + 0.75 * raySeed;
+        var rayGain = 1;
+
         // the band's width already derives from the beam angle, so the strip sits
         // inside the sector by construction — no extra angular clip (which used
         // to eat everything close to the lamp)

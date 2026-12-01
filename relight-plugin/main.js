@@ -510,10 +510,45 @@ var knobHalo;
  * light comes straight at the subject, the edges mean it grazes past it. So the
  * intuitive gesture — "the light comes from over there in the photo" — works.
  */
-function lightFromImagePoint(clientX, clientY) {
+/**
+ * The rectangle the picture really occupies on screen. If the <img> is letterboxed
+ * inside its CSS box (object-fit / max-width with a different aspect), using the
+ * element rect puts the pin, the mask box and the click point all slightly off.
+ */
+function previewFrameRect() {
   var img = dom.preview;
   if (!img) return null;
   var r = img.getBoundingClientRect();
+  if (!r || !r.width || !r.height) return null;
+  var nw = img.naturalWidth || 0;
+  var nh = img.naturalHeight || 0;
+  if (!nw || !nh) return r;
+  var boxA = r.width / r.height;
+  var picA = nw / nh;
+  if (Math.abs(boxA - picA) < 0.01) return r;
+  var w;
+  var h;
+  if (picA > boxA) {
+    w = r.width;
+    h = r.width / picA;
+  } else {
+    h = r.height;
+    w = r.height * picA;
+  }
+  return {
+    left: r.left + (r.width - w) / 2,
+    top: r.top + (r.height - h) / 2,
+    width: w,
+    height: h,
+    right: r.left + (r.width - w) / 2 + w,
+    bottom: r.top + (r.height - h) / 2 + h
+  };
+}
+
+function lightFromImagePoint(clientX, clientY) {
+  var img = dom.preview;
+  if (!img) return null;
+  var r = previewFrameRect();
   if (!r || !r.width || !r.height) return null;
   var nx = ((clientX - r.left) / r.width - 0.5) * 2;
   var ny = ((clientY - r.top) / r.height - 0.5) * 2;
@@ -573,7 +608,7 @@ function paintLightPin() {
   var wrap = dom.previewWrap;
   var pin = dom.lightPin;
   if (!img || !wrap || !pin) return;
-  var ir = img.getBoundingClientRect();
+  var ir = previewFrameRect() || img.getBoundingClientRect();
   var wr = wrap.getBoundingClientRect();
   if (!ir.width || !ir.height) {
     pin.style.display = "none";
@@ -3045,7 +3080,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.52.1";
+var BUILD = "3.53.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
