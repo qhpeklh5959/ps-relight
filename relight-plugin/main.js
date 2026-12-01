@@ -2195,7 +2195,9 @@ function renderSoftPreview() {
   var lum = RL.luminance(S.src.data, lw, lh, S.src.comps);
   var light = RL.buildCleanLight(RL.fieldDownsample(field, lw), prep, lum);
   var extra = RL.cleanExtras(S.src.data, light.w, light.h, S.src.comps, prep, light.gate, light.turn);
-  return RL.applyCleanLight(S.src.data, light.w, light.h, S.src.comps, light, prep, extra);
+  // 输出必须按**图像**尺寸（applyCleanLight 内部按比例采样光照图），
+  // 否则图下半截没有像素，会渲染成黑块
+  return RL.applyCleanLight(S.src.data, S.src.w, S.src.h, S.src.comps, light, prep, extra);
 }
 
 function renderNormalsPreview() {
@@ -3074,7 +3076,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.61.0";
+var BUILD = "3.61.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

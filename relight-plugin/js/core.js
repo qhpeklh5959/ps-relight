@@ -2111,11 +2111,24 @@
     var tint = prep.lightColor || [1, 1, 1];
     var ex = extra || null;
     var inv = 1 / 2.4;
+    // 光照图可能比图像小（预览/应用都会降分辨率）：按比例采样，
+    // 否则高度差一像素就会留一条没写过的黑边
+    var lw = light.w;
+    var lh = light.h;
+    var sameSize = lw === w && lh === h;
     for (var i = 0; i < w * h; i++) {
       var o = i * comps;
-      var e = E[i];
-      var sp = S[i];
-      var add = ex ? ex[i] : 0;      // 丁达尔/雾的加性项（0..1 灰阶）
+      var li = i;
+      if (!sameSize) {
+        var px = i % w;
+        var py = (i - px) / w;
+        var lx = lw === w ? px : Math.min(lw - 1, Math.floor((px * lw) / w));
+        var ly = lh === h ? py : Math.min(lh - 1, Math.floor((py * lh) / h));
+        li = ly * lw + lx;
+      }
+      var e = E[li];
+      var sp = S[li];
+      var add = ex ? ex[li] : 0;      // 丁达尔/雾的加性项（0..1 灰阶）
       for (var c = 0; c < 3; c++) {
         var v = src[o + c] / 255;
         var lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
