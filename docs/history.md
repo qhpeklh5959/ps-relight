@@ -8197,3 +8197,41 @@ var li = ly * lw + lx;   // ly = floor(py * lh / h), lx = floor(px * lw / w)
 ```
 
 预览与应用都改成"按图像尺寸输出 + 按比例采样"。
+
+---
+
+## 278. 3.61.2：为什么一直调 ComfyUI —— 重载后不认现成的法线层
+
+### 代码里只有两个入口会调 ComfyUI
+
+| 入口 | 条件 |
+| --- | --- |
+| 「一键打光」→ `oneClickPortrait()` | `S.normals` 不可用 **且** 没有深度 |
+| 「算新法线」→ `computeNormalsWithComfy()` | 点击（二次确认） |
+
+没有定时器、没有自动重试。
+
+### 真正的原因
+
+`S.normals` 只存在**内存**里。面板一重载（`location.reload()`），内存清空，
+而文档里的 `Relight 法线` 图层还在 —— 但 `oneClickPortrait()` **不先去认这个图层**，
+直接判定"没有法线" → 调 ComfyUI 重算。于是每点一次「一键打光」就排一次队。
+
+### 修法
+
+在 `oneClickPortrait()` 调 ComfyUI **之前**，先跑一次 `adoptDocumentAssets()`：
+
+```js
+S.normals = null;
+await adoptDocumentAssets();          // 认文档里现成的「Relight 法线」
+if (!S.normals && !S.depth) {         // 确实没有，才调 ComfyUI
+    await computeNormalsWithComfy();
+}
+```
+
+日志会记 `oneClick: adopted existing normal layer instead of calling ComfyUI`。
+
+### 顺带
+
+`adoptDocumentAssets` 的三行日志（`adopt: layers=… target=…` / `adopt: result …`）
+在 3.59.1 已加，这次能直接看出"认到了没有"。

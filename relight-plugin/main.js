@@ -1534,7 +1534,18 @@ async function oneClickPortrait() {
     S.depthLayerId = 0;
   }
   if (!normalsUsable && !S.depth) {
+    // 先看看文档里是不是已经有「Relight 法线」层（重载面板后内存里没了，
+    // 但图层还在）。不做这一步的话，每点一次「一键打光」都会重新调 ComfyUI。
     S.normals = null;
+    setStatus("② 没有法线，先看文档里有没有现成的法线层…");
+    try {
+      var adoptedAgain = await adoptDocumentAssets();
+      if (adoptedAgain && (S.normals || S.depth)) {
+        traceMark("oneClick: adopted existing normal layer instead of calling ComfyUI");
+      }
+    } catch (eAdopt2) {}
+  }
+  if (!S.normals && !S.depth) {
     setStatus("② 没有法线，正在调用 ComfyUI（可能要 1–3 分钟）…");
     await computeNormalsWithComfy();
     if (!S.normals && !S.depth) return; // the failure message is already shown
@@ -3076,7 +3087,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.61.1";
+var BUILD = "3.61.2";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
