@@ -657,8 +657,6 @@ function aimRingGeom(ir, wr) {
 }
 
 function paintAimRing(ir, wr) {
-  if (!dom.aimRing) dom.aimRing = el("aim-ring");
-  if (!dom.aimDot) dom.aimDot = el("aim-dot");
   if (!dom.aimRing || !dom.aimDot) return;
   var g = aimRingGeom(ir, wr);
   var cx = ir.left - wr.left + g.cxN * ir.width;
@@ -677,10 +675,6 @@ function paintAimRing(ir, wr) {
 }
 
 function paintBeam(x, y, ir, wr) {
-  // the aim ring was removed from the picture: direction now lives in the little
-  // sphere widget, and one control is enough
-  if (dom.aimRing) dom.aimRing.setAttribute("r", "0");
-  if (dom.aimDot) dom.aimDot.setAttribute("opacity", "0");
   if (!dom.beamShape) dom.beamShape = el("beam-shape");
   var shape = dom.beamShape;
   if (!shape) return;
@@ -2921,7 +2915,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.35.0";
+var BUILD = "3.35.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
