@@ -2943,7 +2943,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.41.0";
+var BUILD = "3.42.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3197,8 +3197,13 @@ async function renderInto(d, layer, label, force, cap) {
     comps = S.fullSrc.comps;
     traceMark("apply:read-cached");
   } else {
+    // Photoshop may hand back a REDUCED image when no targetSize is given
+    // (seen on 60 MP docs). Writing that smaller buffer into a full-size layer
+    // puts a miniature copy in the top-left corner — the "ghost" artifact.
+    var docSz = docSize(d);
     var px = await imaging.getPixels({
       documentID: d.id,
+      targetSize: { width: docSz.w, height: docSz.h },
       componentSize: 8,
       colorSpace: "RGB"
     });
@@ -3207,6 +3212,14 @@ async function renderInto(d, layer, label, force, cap) {
     h = idata.height;
     comps = idata.components || (idata.hasAlpha ? 4 : 3);
     src = await imageBytes(idata);
+    if (Math.abs(w - docSz.w) > 1 || Math.abs(h - docSz.h) > 1) {
+      previewLog("READ SIZE MISMATCH doc=" + docSz.w + "x" + docSz.h + " got=" + w + "x" + h);
+      try {
+        layer.visible = wasVisible;
+      } catch (eVisSz) {}
+      throw new Error("读到的画布是 " + w + "×" + h + "，和文档 " + docSz.w + "×" + docSz.h +
+        " 不一致；直接写入会在左上角产生重影，已中止");
+    }
     S.fullSrc = { id: d.id, w: w, h: h, comps: comps, data: src };
     S.fullDirty = false;
   }
