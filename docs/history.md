@@ -7487,3 +7487,33 @@ edgeA = 1 − smoothStep01((|localU| − (rayW − pen)) / pen)
 两者单位不同 → 光柱场被整片清零。改成归一化 0.022 后恢复，覆盖率回到 21.5%。
 
 测试阈值从 30 放宽到 18（边缘变柔后峰值自然降低，但整体亮度不变）。
+
+---
+
+## 258. 3.52.1：按钮又各占一行 —— 改用 float 两列（UXP 对 flex%/inline-block% 都不可靠）
+
+### 现象
+
+`读取法线/深度` 和 `清除` 又变成上下两行、各自整宽。前面用过的两种方案在 UXP 里都失败：
+
+| 方案 | 结果 |
+| --- | --- |
+| CSS Grid | 整组按钮消失 |
+| flex + `flex: 1 1 46%` | 每行一个 |
+| inline-block + `width: 44%` | 每行一个 |
+
+### 现在：float
+
+```css
+.toolgrid { display: block; overflow: hidden }
+.toolgrid .btn { float: left; width: 44%; margin: 0 4% 6px 0 }
+.toolgrid::after { content: ""; display: block; clear: both }
+```
+
+float 是 WebKit 里最老、最稳的布局方式，百分比宽度在 float 上不会被忽略。
+两列 44% + 4% 间隙 = 92%，和主按钮「一键打光」同宽。
+
+### 现在的两处两列
+
+- 光照方向卡：`读取法线/深度` | `清除`
+- 图层工具卡：`读蒙版`|`重接`、`算法线`|`重载`、`更多 ▾`（整宽）
