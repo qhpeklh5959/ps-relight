@@ -533,7 +533,7 @@
       subjectMask: p.subjectMask || null,
       maskFeather: clamp(numOr(p.maskFeather, 0.35), 0, 1),
       tyndall: clamp(numOr(p.tyndall, 0), 0, 1),
-      softFine: numOr(p.softFine, 0.7),
+      softFine: numOr(p.softFine, 0.5),
       softOpacity: clamp(numOr(p.softOpacity, 0.75), 0, 1),
       softGain: clamp(numOr(p.softGain, 0.6), 0.05, 3),
       beamCount: clamp(numOr(p.beamCount, 3), 1, 12),
@@ -1568,12 +1568,12 @@
       if (!(prep.softFine >= 0) || prep.softFine > 0) {
         var fineR = Math.max(1, Math.round(Math.min(w, h) * 0.0035));
         var fineLow = blur(b, w, h, fineR);
-        var fineAmt = numOr(prep.softFine, 0.7);
+        var fineAmt = numOr(prep.softFine, 0.5);
         if (fineAmt > 0) {
           for (var fi = 0; fi < n; fi++) {
             var d = b[fi] - fineLow[fi];
-            if (d > 0.05) d = 0.05;
-            else if (d < -0.05) d = -0.05;
+            if (d > 0.04) d = 0.04;
+            else if (d < -0.04) d = -0.04;
             var vf = b[fi] + d * fineAmt;
             b[fi] = vf < 0 ? 0 : vf > 1 ? 1 : vf;
           }
@@ -1876,6 +1876,13 @@
             // a power curve keeps 215% and 400% apart; a linear one capped out
             var push = (Math.pow(intenA, 1.3) - 1) * 0.14 * (bb - 0.5) * 2 * opEff;
             if (push > 0) val += (1 - val) * Math.min(0.9, push);
+          }
+          // Soft light cannot lift near-black: black hair stays black no matter
+          // how strong the light is. Add a small additive term on the *lit* side
+          // so dark surfaces still catch light.
+          if (intenA > 1.02 && bb > 0.5 && srcV < 0.25) {
+            var addDark = (Math.pow(intenA, 1.15) - 1) * 0.055 * litW2 * opEff * (0.25 - srcV) * 4;
+            if (addDark > 0) val += Math.min(0.18, addDark);
           }
           // Soft-lift: compress *how much* this render raised the pixel, never the
           // pixel itself — so identity stays exact, while a near-white dress no
