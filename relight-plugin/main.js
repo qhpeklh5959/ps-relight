@@ -2057,6 +2057,12 @@ function clearDepth() {
   S.depthInvert = false;
   S.depthSolved = false;
   S.depthScale = 1;
+  // a loaded NORMAL map lives in S.normals: without clearing it the button
+  // looked dead ("这张图明明还写着法线图 2731×4096")
+  S.normals = null;
+  S.normalsRaw = null;
+  S.subjectNormals = false;
+  S.depthFitScore = 0;
   updateDepthInfo();
   if (S.src) renderPreview();
 }
@@ -3030,7 +3036,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.48.0";
+var BUILD = "3.48.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
