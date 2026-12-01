@@ -892,7 +892,10 @@ body {
   margin-right: 4%;
 }
 .tools-card > .btn.wide {
-  width: 100%;
+  /* must match the two-column grid's total width: 44% + 4% + 44% = 92%.
+     It used to be 100%, which made 一键打光 wider than every row below it. */
   display: block;
+  width: 92%;
+  margin: 0 4% 6px 0;
 }
 

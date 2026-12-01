@@ -6238,3 +6238,24 @@ ConditioningLoader(marigold_v2_normals_conditioning) + VAELoader(marigold_v2_nor
 ```
 
 状态栏现在会写「排队计算法线（**Marigold V2**）」。
+
+---
+
+## 216. 3.21.1：一键打光比其他按钮宽 —— 它是 100%，两列是 92%
+
+两列网格的总宽是：
+
+```
+44% + 4% 间隙 + 44% = 92%
+```
+
+而 `.tools-card > .btn.wide { width: 100% }` —— 主按钮比下面每一行都**宽 8%**，
+所以看起来"一键打光和其他不一样宽"。
+
+改成对齐网格：
+
+```css
+.tools-card > .btn.wide { display: block; width: 92%; margin: 0 4% 6px 0; }
+```
+
+主按钮、`更多 ▾`、以及两列按钮现在**左右边缘完全对齐**。
