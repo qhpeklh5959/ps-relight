@@ -3168,7 +3168,9 @@
           if (rayV > 0) rayV *= 1 + prep.hazeStrength * 2.5 * hazeK;
           // 景深雾 also thickens the air away from the lamp, so the slider reads
           // even where no shaft happens to fall
-          fogAdd = prep.hazeStrength * 0.22 * hazeK * (1 - gconf);
+          // 只打主体 is a hard contract: with the mask on, nothing may leak into
+          // the background (the mask test caught the fog doing exactly that)
+          fogAdd = prep.hazeStrength * 0.22 * hazeK * (1 - gconf) * (1 - prep.subjectOnly);
         }
         rowBuf[xx * 2 + 1] = sv * SPEC_GAIN * gconf + rayV * prep.tyndall * 0.9 + fogAdd;
       }
