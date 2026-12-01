@@ -1234,7 +1234,11 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
         const prep = RL.prepare(params, W, H);
         const lum = RL.luminance(src, W, H, 3);
         const field = RL.fieldFromLuminance(lum, W, H, prep);
-        return RL.applySoftLight(src, W, H, 3, RL.buildSoftLightMap(field, prep), prep);
+        // 3.61 起渲染内核换成 buildCleanLight/applyCleanLight：契约仍要求
+        // "应用的像素 == 预览用的同一套核心函数算出来的像素"
+        const light = RL.buildCleanLight(field, prep, lum);
+        const extra = RL.cleanExtras(src, light.w, light.h, 3, prep, light.gate, light.turn);
+        return RL.applyCleanLight(src, W, H, 3, light, prep, extra);
       })()
     : RL.render(makeImage(W, H, 0), W, H, 3, params);
 

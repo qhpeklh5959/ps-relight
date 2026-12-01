@@ -89,9 +89,9 @@ var SLIDERS = [
   { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
   { key: "tint", label: "色调", min: -100, max: 100, step: 1, def: 0, bipolar: true, fmt: function (v) { return (v > 0 ? "+" : "") + Math.round(v); } },
   { key: "hue", label: "色相", min: 0, max: 360, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "°"; } },
-  { key: "structure", label: "形体", min: 0, max: 100, step: 1, def: 50, fmt: function (v) { return Math.round(v); } },
+  { key: "structure", label: "明暗块面", min: 0, max: 100, step: 1, def: 50, fmt: function (v) { return Math.round(v); } },
   { key: "relief", label: "起伏", min: 0, max: 300, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
-  { key: "material", label: "材质感", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "material", label: "光面度", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "maskFeather", label: "边缘羽化", min: 0, max: 100, step: 5, def: 35, fmt: function (v) { return v === 0 ? "硬边" : Math.round(v) + "%"; } },
   { key: "subjectOnly", label: "只打主体", min: 0, max: 100, step: 5, def: 100, fmt: function (v) { return v === 0 ? "全图" : Math.round(v) + "%"; } },
   { key: "rim", label: "轮廓光", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
@@ -2189,8 +2189,13 @@ function renderSoftPreview() {
     var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
     field = RL.fieldFromLuminance(lum, S.src.w, S.src.h, prep);
   }
-  var map = RL.buildSoftLightMap(RL.fieldDownsample(field, S.src.w), prep);
-  return RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
+  // 3.61 干净内核：两尺度法线 + 线性差值叠加 + 独立高光（预览与应用同源）
+  var lw = S.src.w;
+  var lh = S.src.h;
+  var lum = RL.luminance(S.src.data, lw, lh, S.src.comps);
+  var light = RL.buildCleanLight(RL.fieldDownsample(field, lw), prep, lum);
+  var extra = RL.cleanExtras(S.src.data, light.w, light.h, S.src.comps, prep, light.gate, light.turn);
+  return RL.applyCleanLight(S.src.data, light.w, light.h, S.src.comps, light, prep, extra);
 }
 
 function renderNormalsPreview() {
@@ -3069,7 +3074,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.60.4";
+var BUILD = "3.61.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3400,8 +3405,11 @@ async function renderInto(d, layer, label, force, cap) {
       sField = RL.fieldFromLuminance(shadingAtMapSize(src, w, h, comps, lw, lh), lw, lh, sPrep);
     }
     outLightSize = lw + "x" + lh;
-    out = RL.applySoftLight(src, w, h, comps,
-      RL.buildSoftLightMap(downsampleCached(sField, lw), sPrep), sPrep);
+    // 应用与预览同源
+    var cLum = RL.luminance(src, w, h, comps);
+    var cLight = RL.buildCleanLight(downsampleCached(sField, lw), sPrep, cLum);
+    var cExtra = RL.cleanExtras(src, cLight.w, cLight.h, comps, sPrep, cLight.gate, cLight.turn);
+    out = RL.applyCleanLight(src, w, h, comps, cLight, sPrep, cExtra);
   }
 
   if (!out && S.depth && S.depthLayerId) {
