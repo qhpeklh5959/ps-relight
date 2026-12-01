@@ -2073,6 +2073,22 @@
     }
     var rms = Math.sqrt(sum2 / (w * h));
     if (rms > 1e-7) {
+      // A depth *step* (arm in front of the torso, or the AI's edge fuzz) makes a
+      // huge local slope; after the global RMS scaling it became a razor normal
+      // and showed up as a hard line of shading. Soft-limit the slope first.
+      var limit = Math.max(1e-6, rms * 2.4);
+      var lim2 = limit * limit;
+      for (i = 0; i < w * h; i++) {
+        var gx = sx[i];
+        var gy = sy[i];
+        var m2 = gx * gx + gy * gy;
+        if (m2 > lim2) {
+          var m = Math.sqrt(m2);
+          var lim = limit * Math.tanh(m / limit) / m;
+          sx[i] = gx * lim;
+          sy[i] = gy * lim;
+        }
+      }
       var scale = strength / rms;
       for (i = 0; i < w * h; i++) {
         sx[i] *= scale;
