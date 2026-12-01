@@ -1765,7 +1765,9 @@
         coneDeg: coneA,
         count: Math.max(1, Math.round(prep.beamCount || 4)),
         cloudScale: 3.2,
-        blur: 0.14,
+        // 动感模糊长度 = 沿光方向的拖尾长度：0.14 只有画幅的 14%，看着像一团雾；
+        // 0.42 才能拖出贯穿画面的光柱感
+        blur: 0.42,
         seed: 5
       });
       // … plus a faint atmospheric glow around them
