@@ -627,6 +627,15 @@ function paintLightPin() {
       mbox.setAttribute("opacity", "0");
     }
   }
+  // keep the beam overlay exactly over the picture: drawn on the whole stage it
+  // spilled over the "对比原图" tag and the card padding
+  var ov = document.getElementById("beam-overlay");
+  if (ov) {
+    ov.style.left = (ir.left - wr.left) + "px";
+    ov.style.top = (ir.top - wr.top) + "px";
+    ov.style.width = ir.width + "px";
+    ov.style.height = ir.height + "px";
+  }
   // an arrow showing where the head is aimed: without it, dragging 灯头朝向 felt
   // like nothing happened
   var arrow = document.getElementById("aim-arrow");
@@ -3036,7 +3045,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.48.1";
+var BUILD = "3.49.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -42,6 +42,7 @@ body {
 }
 
 .preview-dock .preview-wrap {
+  overflow: hidden;
   height: 26vh;
   min-height: 120px;
   max-height: 280px;
@@ -240,11 +241,13 @@ body {
   flex-direction: row;
   align-items: center;
   height: 30px;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .lbl {
   flex: 0 0 auto;
-  min-width: 54px;
+  min-width: 56px;
   color: #c2c9d4;
   font-size: 12.5px;
   white-space: nowrap;
@@ -252,8 +255,8 @@ body {
 
 .val {
   flex: 0 0 auto;
-  min-width: 48px;
-  margin-left: 12px;
+  width: 44px;
+  margin-left: 6px;
   color: #ffffff;
   font-size: 12.5px;
   font-weight: bold;
@@ -268,9 +271,9 @@ body {
   position: relative;
   flex: 1 1 auto;
   height: 30px;
-  min-width: 40px;
-  margin-left: 12px;
-  margin-right: 6px;
+  min-width: 24px;
+  margin-left: 10px;
+  margin-right: 4px;
   cursor: ew-resize;
   outline: none;
 }
@@ -781,6 +784,7 @@ body {
 
 /* the beam cone drawn on the picture: shows where the lamp head is aimed */
 .beam-overlay {
+  overflow: hidden;
   position: absolute;
   left: 0;
   top: 0;
