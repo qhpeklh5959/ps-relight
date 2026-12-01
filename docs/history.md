@@ -6405,3 +6405,35 @@ capped = { 被限幅的像素 }
 
 球内 = 灯在主体后面（景深负），球外 = 在前面；正中心角度未定义时沿用上一个角度，
 不会突然跳到 +x 方向。
+
+---
+
+## 222. 3.25.0：面板"又挂了"的根因 —— `paintAimSphere` 里残留了 `ring` 引用
+
+### 事故链
+
+3.24.1 把球上的 `ring`（固定环半径）换成了 `dn`（按景深算的半径），但**光束锥那段
+还引用了 `ring`**：
+
+```js
+var back = -Math.sign(ring);   // ← ring 已不存在
+```
+
+于是 `paintAimSphere()` 每帧抛 `ReferenceError`：
+
+1. 拖滑杆 → `onParamChange` → `paintAimSphere` 抛异常 → 后续绘制与刷新中断；
+2. `pause` 之后面板停在"没有可预览的文档"、两个读数停在 `0°`；
+3. 日志里也没有痕迹（异常被 UXP 吞掉）。
+
+### 修法
+
+- 删掉 `ring` / `bx` / `by` 三处死代码；
+- **给 boot 加仪表**：`onShow()` 的每一步都包在 `step(name, fn)` 里，
+  任何一步抛错都会写进 `relight-preview.log`（`BOOT STEP FAILED [步骤]: …`）
+  并在状态栏提示，但**不再中断整个面板**；
+- 加 `window.onerror` / `unhandledrejection` 钩子，把漏网的异常也写进日志。
+
+### 教训（已写进规矩）
+
+重命名一个变量时必须 `grep` 全文，而不能只改定义处——这次就是漏了一处引用，
+`node --check` 查不出来（运行时才炸），是 `panel-test` 拖滑杆那条用例抓到的。

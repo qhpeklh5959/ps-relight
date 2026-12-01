@@ -669,9 +669,6 @@ function paintAimSphere() {
   var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
   if (cone) {
     var half = (cd * Math.PI) / 360 * 1.4;
-    var back = -Math.sign(ring);
-    var bx = x + Math.cos(ang) * back * R * 1.15;
-    var by = y + Math.sin(ang) * back * R * 1.15;
     var p1x = Math.cos(ang - half) * R * 1.1;
     var p1y = Math.sin(ang - half) * R * 1.1;
     var p2x = Math.cos(ang + half) * R * 1.1;
@@ -680,7 +677,6 @@ function paintAimSphere() {
       x.toFixed(1) + "," + y.toFixed(1) + " " + p2x.toFixed(1) + "," + p2y.toFixed(1) +
       " " + p1x.toFixed(1) + "," + p1y.toFixed(1));
     cone.setAttribute("opacity", (0.10 + 0.10 * (1 - cd / 120)).toFixed(3));
-    void bx; void by;
   }
   // shading inside the ball follows the lamp's direction and depth
   var dxn = Math.cos(ang);
@@ -3074,7 +3070,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.24.1";
+var BUILD = "3.25.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4810,16 +4806,45 @@ function removeNotifications() {
 }
 
 function onShow() {
-  setupUi();
-  addNotifications();
-  startDocWatch();
-  cleanTempFiles({});
-  refreshSource(true);
-  checkBuildFreshness();
-  setTimeout(function () {
-    runSelfTestIfAsked();
-  }, 1200);
+  // A throw anywhere in here used to leave the panel stuck on "没有可预览的文档"
+  // with no clue; log every step so the log file names the failing one.
+  function step(name, fn) {
+    try {
+      fn();
+    } catch (e) {
+      // log and carry on: one broken step must not take the whole panel down
+      previewLog("BOOT STEP FAILED [" + name + "]: " + errText(e) + " | " + (e && e.stack || ""));
+      try {
+        setStatus("面板初始化「" + name + "」失败：" + errText(e), "err");
+      } catch (e2) {}
+    }
+  }
+  try {
+    step("setupUi", setupUi);
+    step("addNotifications", addNotifications);
+    step("startDocWatch", startDocWatch);
+    step("cleanTempFiles", function () { cleanTempFiles({}); });
+    step("refreshSource", function () { refreshSource(true); });
+    step("checkBuildFreshness", checkBuildFreshness);
+    setTimeout(function () {
+      runSelfTestIfAsked();
+    }, 1200);
+  } catch (eBoot) {
+    previewLog("BOOT ABORTED: " + errText(eBoot) + " | " + (eBoot && eBoot.stack || ""));
+  }
 }
+
+// global hooks: any stray error (also inside async drawing) lands in the log
+try {
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("error", function (ev) {
+      previewLog("WINDOW ERROR: " + (ev && ev.message) + " @ " + (ev && ev.filename) + ":" + (ev && ev.lineno));
+    });
+    window.addEventListener("unhandledrejection", function (ev) {
+      previewLog("UNHANDLED REJECTION: " + errText(ev && ev.reason));
+    });
+  }
+} catch (eHooks) {}
 
 function onHide() {
   removeNotifications();
