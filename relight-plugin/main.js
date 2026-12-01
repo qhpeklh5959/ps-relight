@@ -3096,7 +3096,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.28.0";
+var BUILD = "3.28.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3372,6 +3372,10 @@ async function renderInto(d, layer, label, force, cap) {
   // cap the pixel count and let the caller stay responsive
   var budgetScale = Math.sqrt(APPLY_PIXEL_BUDGET / Math.max(1, w * h));
   if (budgetScale < 1) applyCap = Math.min(applyCap, Math.max(1, Math.round(applyCap * budgetScale)));
+  // never work below the normal map's own resolution: beyond it there is no more
+  // detail to compute, and below it we would be throwing detail away
+  var nativeW = (S.normals && S.normals.w) || (S.depth && S.depth.w) || 0;
+  if (nativeW > applyCap) applyCap = Math.min(APPLY_LIGHTMAP_MAX, nativeW);
   var sc = Math.min(1, applyCap / Math.max(w, h));
   var lw = Math.max(16, Math.round(w * sc));
   var lh = Math.max(16, Math.round(h * sc));
