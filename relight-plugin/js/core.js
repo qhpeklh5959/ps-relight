@@ -1807,7 +1807,7 @@
    *    法线图上的斑点放大成"脏交界线"；
    *  - 高光在合成之后叠加，强度滑杆能真的推动反光。
    */
-  function buildCleanLight(field, prep) {
+  function buildCleanLight(field, prep, lum) {
     var w = field.w;
     var h = field.h;
     var n = w * h;
@@ -1863,10 +1863,15 @@
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {
         var idx = y * w + x;
+        var i3 = idx * 3;
         var nl = Math.sqrt(sx[idx] * sx[idx] + sy[idx] * sy[idx] + 1);
-        var nx = sx[idx] / nl;
-        var ny = sy[idx] / nl;
-        var nz = 1 / nl;
+        var nxD = sx[idx] / nl;
+        var nyD = sy[idx] / nl;
+        var nzD = 1 / nl;
+        var nlB = Math.sqrt(sxBase[idx] * sxBase[idx] + syBase[idx] * syBase[idx] + 1);
+        var nxB = sxBase[idx] / nlB;
+        var nyB = syBase[idx] / nlB;
+        var nzB = 1 / nlB;
 
         var vx = x - px;
         var vy = y - py;
@@ -1884,6 +1889,19 @@
         var gate = cone * fall;
         Wt[idx] = gate;
 
+        // 暗部不信任法线细节：黑白平衡里，近黑的布料/发丝上估出来的法线经常把"凹"说成"凸"，
+        // 于是暗部中间会冒出一块受光面。这里按"该像素在原图里有多亮"衰减细节，
+        // 亮部照常用全部细节（布纹反光保留），暗部退回大尺度法线。
+        var trust = 1;
+        if (lum) {
+          var lumPx = lum[idx];
+          trust = lumPx < 0.06 ? 0.0 : lumPx > 0.18 ? 1.0 : (lumPx - 0.06) / 0.12;
+        }
+        var nx = nxB + (nxD - nxB) * trust;
+        var ny = nyB + (nyD - nyB) * trust;
+        var nz = nzB + (nzD - nzB) * trust;
+        var nl2 = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nx /= nl2; ny /= nl2; nz /= nl2;
         var nd = nx * L[0] + ny * L[1] + nz * L[2];
         var nd0 = nx * L0[0] + ny * L0[1] + nz * L0[2];
         // 软过渡（-0.12..0.30），交界是渐变而不是折角
