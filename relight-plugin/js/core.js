@@ -2067,7 +2067,7 @@
     // 雾 = 向"空气色"混合（提亮 + 降对比 + 冷调），再叠一层低频絮状起伏，
     // 这样才有空间感；单纯加灰阶只会"发灰"，看着不像雾。
     if (numOr(prep.hazeStrength, 0) > 0.001) {
-      var hazeAmt = clamp(numOr(prep.hazeStrength, 0), 0, 1) * 0.40 * turnK;
+      var hazeAmt = clamp(numOr(prep.hazeStrength, 0), 0, 1) * 0.26 * turnK;
       var lx0 = numOr(prep.lightX, 0.5);
       var ly0 = numOr(prep.lightY, 0.5);
       var mk2 = prep.subjectMask;
@@ -2082,7 +2082,9 @@
           if (mk2) {
             var gx2 = Math.min(mk2.w - 1, Math.max(0, Math.round((x / w) * (mk2.w - 1))));
             var gy2 = Math.min(mk2.h - 1, Math.max(0, Math.round((y / h) * (mk2.h - 1))));
-            hzv *= 1 - clamp(mk2.data[gy2 * mk2.w + gx2], 0, 1) * 0.85;
+            // 雾也在主体上（空气是到处都有的），只是略薄一点：
+            // 完全排除主体会在人物轮廓上留下一圈"雾的边界"，看着就像蒙版偏移
+            hzv *= 1 - clamp(mk2.data[gy2 * mk2.w + gx2], 0, 1) * 0.35;
           }
           veil[y * w + x] = clamp(hzv, 0, 0.8);
         }
