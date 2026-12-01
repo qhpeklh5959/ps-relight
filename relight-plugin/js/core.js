@@ -477,6 +477,28 @@
       lyPos = 0.18;
     }
 
+    // 锥体瞄准"主体重心"：没有蒙版时退回画面中心
+    var aimU = 0.5;
+    var aimV = 0.55;
+    (function () {
+      var m = params && params.subjectMask;
+      if (!m || !m.data || !m.w || !m.h) return;
+      var sx2 = 0;
+      var sy2 = 0;
+      var sw2 = 0;
+      for (var yy = 0; yy < m.h; yy++) {
+        var row = yy * m.w;
+        for (var xx = 0; xx < m.w; xx++) {
+          var v = m.data[row + xx];
+          if (v > 0.35) { sx2 += xx * v; sy2 += yy * v; sw2 += v; }
+        }
+      }
+      if (sw2 > 1) {
+        aimU = sx2 / sw2 / m.w;
+        aimV = sy2 / sw2 / m.h;
+      }
+    })();
+
     var dotL = L[0] * L0[0] + L[1] * L0[1] + L[2] * L0[2];
     dotL = dotL < -1 ? -1 : dotL > 1 ? 1 : dotL;
     var turn = (Math.acos(dotL) * 180) / Math.PI;
@@ -582,6 +604,8 @@
       // −100% → −0.45×画幅（在主体后）；0 → +0.55（正常距离）；+100% → +1.4
       lampZ: (0.55 + 0.85 * clamp(numOr(p.headZ, 0), -1, 1)) * Math.min(w, h),
       lampZ0: 0.55 * Math.min(w, h),
+      aimU: aimU,
+      aimV: aimV,
       fanAxis: (function () {
         var dx = 0.5 - lxPos;
         var dy = 0.55 - lyPos;
@@ -1107,7 +1131,7 @@
     return v < 0 ? 0 : v > 1 ? 1 : v * v * (3 - 2 * v);
   }
 
-  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg, farDir) {
+  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg, farDir, aimU, aimV) {
     if (!sectorConeDeg) sectorConeDeg = 60;
     if (!sectorAxis) { sectorAxis = [1, 0]; sectorCos = -2; sectorCosOuter = -2; }
     var unitPx = Math.min(w, h);
@@ -1234,8 +1258,8 @@
           // A real spotlight is a 3D CONE, not a 2D wedge: the axis points from
           // the lamp at the subject (including depth), so its footprint on the
           // picture is a conic spot around the subject, not a fan.
-          var subjX = 0.5 * w;
-          var subjY = 0.55 * h;
+          var subjX = numOr(aimU, 0.5) * w;
+          var subjY = numOr(aimV, 0.55) * h;
           var ax3 = subjX - px;
           var ay3 = subjY - py;
           var az3 = -zL;
@@ -1395,7 +1419,7 @@
       var secAx = prep.sectorAxis;
       var secCos = prep.sectorCos;
       var secOut = prep.sectorCosOuter;
-      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir);
+      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV);
       // area normalisation: a narrow beam covers a small area, so the same light
       // piles up and everything got brighter as the cone narrowed. Normalise by
       // sqrt(coverage) so widening no longer reads as "the light died".
@@ -1408,7 +1432,7 @@
         Math.abs(aim[0] - aim0[0]) < 1e-4 && Math.abs(aim[1] - aim0[1]) < 1e-4;
       // the *original* light is the reference: it must not be softened, or the
       // range slider cancels itself out (both terms move together)
-      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir);
+      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV);
       // normalise for "the lamp is nearer/further from the picture plane": moving
       // the lamp must not silently darken the whole subject (强度 should decide)
       var lamSum = 0;
