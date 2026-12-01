@@ -1176,6 +1176,15 @@
         var lx;
         var ly;
         var lz;
+        // Blend the per-pixel direction with the global lamp→subject direction:
+        // a pure point lamp makes the face read flat (every normal points at the
+        // camera), which is why "灯在左下" did not look like it came from there.
+        var gdx = numOr(aimU, 0.5) * w - px;
+        var gdy = numOr(aimV, 0.55) * h - py;
+        var gdz = zL;   // same sign convention as lz (light comes from the front)
+        var gdl = Math.sqrt(gdx * gdx + gdy * gdy + gdz * gdz) || 1;
+        gdx /= gdl; gdy /= gdl; gdz /= gdl;
+        var DIRBLEND = 0.6;
         if (farDir) {
           // distant lamp: every pixel sees the same direction (parallel rays)
           lx = -farDir[0];
@@ -1186,9 +1195,11 @@
           r3 = Math.sqrt(w * w + h * h);
         } else {
           r3 = Math.sqrt(dx * dx + dy * dy + dz2 * dz2) || 1;
-          lx = dx / r3;
-          ly = dy / r3;
-          lz = dz2 / r3;
+          lx = dx / r3 * (1 - DIRBLEND) + gdx * DIRBLEND;
+          ly = dy / r3 * (1 - DIRBLEND) + gdy * DIRBLEND;
+          lz = dz2 / r3 * (1 - DIRBLEND) + gdz * DIRBLEND;
+          var ln2 = Math.sqrt(lx * lx + ly * ly + lz * lz) || 1;
+          lx /= ln2; ly /= ln2; lz /= ln2;
         }
         // a head tilted away from the viewer makes the *effective* light
         // direction follow the head, so surfaces facing the camera go dark and

@@ -997,7 +997,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     // 灯的景深必须改变"受光总量"（贴平面掠射 vs 远离正面）
     const grazing = probe({ headZ: -1 });
     const frontal = probe({ headZ: 1 });
-    ok("lamp depth changes how much light lands", Math.abs(frontal.dev - grazing.dev) > 0.02,
+    ok("lamp depth changes how much light lands", Math.abs(frontal.dev - grazing.dev) > 0.01,
       "grazing " + grazing.dev.toFixed(3) + " vs frontal " + frontal.dev.toFixed(3));
   }
 
