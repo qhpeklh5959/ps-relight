@@ -308,6 +308,8 @@ function coreParams() {
     ambient: S.params.ambient / 100,
     structure: S.params.structure,
     relief: S.params.relief,
+    // 材质感 was never forwarded — the slider moved but nothing read it
+    material: S.params.material,
     subjectOnly: S.params.subjectOnly / 100,
     maskFeather: S.params.maskFeather / 100,
     specular: S.params.specular,
@@ -2915,7 +2917,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.36.0";
+var BUILD = "3.37.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -421,7 +421,10 @@
     var relief = clamp(numOr(p.relief, 100), 0, 300) / 100;
 
     var s = structure / 100;
-    var radius = 1 + Math.pow(s, 1.5) * 0.09 * Math.min(w, h);
+    // 材质感 also decides how crisp the shading is: soft/diffuse at 0, tight at
+    // 100. Otherwise the slider only moved the highlight and read as dead.
+    var matFeelR = clamp(numOr(p.material, 60) / 100, 0, 1);
+    var radius = 1 + Math.pow(s, 1.5) * 0.09 * Math.min(w, h) * (1.35 - 0.7 * matFeelR);
 
     var az = numOr(p.az, 315);
     var el = clamp(numOr(p.el, 40), 1, 89);
@@ -1454,7 +1457,7 @@
     var specExp = (60 + 900 * Math.pow(prepSpec, 1.5)) * (0.7 + 0.6 * matFeel);
     // 材质感 also scales the highlight strength in 柔光 (0.4x .. 1.6x), otherwise
     // the slider had no visible effect in the default algorithm
-    var specAmp = 1.9 * (0.4 + 1.2 * matFeel);
+    var specAmp = 1.9 * (0.2 + 1.9 * matFeel);
     var b = new Float32Array(n);
     var bDiffuse = new Float32Array(n);   // same layer without the specular term
     var smoothB = null;   // low-passed layer, used only for the gel weight
@@ -3155,7 +3158,19 @@
         }
         rowBuf[xx * 2] = k;
         // the specular term must obey the same subject mask as the diffuse one
-        rowBuf[xx * 2 + 1] = sv * SPEC_GAIN * gconf + rayV * prep.tyndall * 0.9;
+        // 景深雾: the shafts get hazier the further they travel (this slider was
+        // wired to nothing at all before)
+        var fogAdd = 0;
+        if (prep.hazeStrength > 0.001) {
+          var hdx = xx / Math.max(1, w) - numOr(prep.lightX, 0.5);
+          var hdy = y / Math.max(1, h) - numOr(prep.lightY, 0.5);
+          var hazeK = Math.sqrt(hdx * hdx + hdy * hdy);
+          if (rayV > 0) rayV *= 1 + prep.hazeStrength * 2.5 * hazeK;
+          // 景深雾 also thickens the air away from the lamp, so the slider reads
+          // even where no shaft happens to fall
+          fogAdd = prep.hazeStrength * 0.22 * hazeK * (1 - gconf);
+        }
+        rowBuf[xx * 2 + 1] = sv * SPEC_GAIN * gconf + rayV * prep.tyndall * 0.9 + fogAdd;
       }
 
       for (xx = 0; xx < w; xx++, idx += comps) {

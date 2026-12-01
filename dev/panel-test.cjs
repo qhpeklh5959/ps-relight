@@ -1285,6 +1285,99 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     ok("depth can still be read from a named layer", !!context.S.depth || !!context.S.normals, context.S.depth ? "depth" : "none");
   }
 
+console.log("\n[slider audit]");
+  {
+    // 每个滑杆都必须真的改变渲染结果 —— 防的是"滑杆没接上"。
+    // 用一个有法线、有蒙版、有纹理的场景才测得出 temp/hue/shadow 这些。
+    const RL2 = require(path.join(ROOT, "js", "core.js"));
+    const fs2 = require("fs");
+    const AW = 320, AH = 213;
+    let img = makeImage(AW, AH, 0);
+    let realField = null;
+    let realMask = null;
+    try {
+      const raw = fs2.readFileSync("/tmp/comp.raw");
+      const nrm = fs2.readFileSync("/tmp/mari1024.raw");
+      const bin = fs2.readFileSync(process.env.HOME +
+        "/Library/Application Support/Adobe/UXP/PluginsStorage/PHSP/28/External/com.dsh.relight/PluginData/subject-mask.bin");
+      const w0 = 1024, h0 = 683;
+      img = new Uint8Array(AW * AH * 3);
+      for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+        const a = (Math.floor(y * h0 / AH) * w0 + Math.floor(x * w0 / AW)) * 3;
+        const b = (y * AW + x) * 3;
+        img[b] = raw[a]; img[b + 1] = raw[a + 1]; img[b + 2] = raw[a + 2];
+      }
+      const nrmS = new Uint8Array(AW * AH * 3);
+      for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+        const a = (Math.floor(y * h0 / AH) * w0 + Math.floor(x * w0 / AW)) * 3;
+        const b = (y * AW + x) * 3;
+        nrmS[b] = nrm[a]; nrmS[b + 1] = nrm[a + 1]; nrmS[b + 2] = nrm[a + 2];
+      }
+      const maskS = new Float32Array(AW * AH);
+      for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+        const a = Math.floor(y * h0 / AH) * w0 + Math.floor(x * w0 / AW);
+        maskS[y * AW + x] = bin[a] / 255;
+      }
+      realField = RL2.fieldFromNormals(nrmS, AW, AH, 3);
+      realMask = { w: AW, h: AH, data: maskS };
+    } catch (eAssets) {
+      realField = null;
+    }
+    const specs = (context.SLIDERS || []).filter((sp) => !sp.hidden);
+    const baseSnap = JSON.parse(JSON.stringify(context.S.params));
+    Object.assign(context.S.params, {
+      intensity: 220, ambient: 25, structure: 50, relief: 150, material: 60,
+      maskFeather: 35, subjectOnly: 70, rim: 35, specular: 45, headZ: 40,
+      coneDeg: 45, beamCone: 55, hazeDepth: 55, beamCount: 4, tyndall: 55,
+      shadow: 50, exposure: 0, temp: 5200, tint: 0, hue: 0
+    });
+    function renderNow() {
+      const p = context.coreParams();
+      let out;
+      if (context.S.softMode) {
+        const prep = RL2.prepare(p, AW, AH);
+        const field = realField || RL2.fieldFromLuminance(RL2.luminance(img, AW, AH, 3), AW, AH, prep);
+        out = RL2.applySoftLight(img, AW, AH, 3, RL2.buildSoftLightMap(field, prep), prep);
+      } else {
+        const prep = RL2.prepare(p, AW, AH);
+        const field = realField || RL2.fieldFromLuminance(RL2.luminance(img, AW, AH, 3), AW, AH, prep);
+        out = RL2.applySoftLight(img, AW, AH, 3, RL2.buildSoftLightMap(field, prep), prep);
+      }
+      return out;
+    }
+    context.S.normals = realField;
+    context.S.subject = realMask;
+    const base = renderNow();
+    const far = (sp) => {
+      if (sp.key === "temp") return 3200;
+      if (sp.key === "hue") return 180;
+      if (sp.key === "tint") return 80;
+      if (sp.key === "az") return (context.S.params.az + 120) % 360;
+      if (sp.key === "el") return 70;
+      // whichever end is farther from the current value gives the biggest signal
+      const cur = Number(context.S.params[sp.key]) || 0;
+      return Math.abs(sp.max - cur) >= Math.abs(cur - sp.min) ? sp.max : sp.min;
+    };
+    const dead = [];
+    for (const sp of specs) {
+      const save = context.S.params[sp.key];
+      context.S.params[sp.key] = far(sp);
+      const changed = renderNow();
+      context.S.params[sp.key] = save;
+      let d = 0;
+      for (let k = 0; k < changed.length; k++) d += Math.abs(changed[k] - base[k]);
+      const mean = d / changed.length;
+      const fmt = mean >= 0.05 ? "ok  " : mean >= 0.005 ? "weak" : "DEAD";
+      if (mean < 0.005) dead.push(sp.key + "(" + mean.toFixed(3) + ")");
+      console.log("    " + fmt + "  " + sp.key.padEnd(14) + mean.toFixed(3));
+    }
+    context.S.normals = null;
+    context.S.subject = null;
+    Object.assign(context.S.params, baseSnap);
+    ok("every slider changes the render", dead.length === 0,
+      dead.length ? "dead: " + dead.join(", ") : specs.length + " sliders all live");
+  }
+
 console.log("\n[reset]");
   registry.get("btn-reset").dispatch("click", {});
   await tick(60);
