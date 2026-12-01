@@ -3035,7 +3035,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.17.2";
+var BUILD = "3.17.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3645,7 +3645,7 @@ async function updateCanvasPreview() {
       }
       setStatus("画布预览已更新，但" + why, "err");
     } else {
-      setStatus("画布预览已更新 · " + (Date.now() - t0) + " ms（图层「Relight 预览」）", "ok");
+      setStatus("画布预览已更新 · " + (Date.now() - t0) + " ms（图层「Relight 预览」）" + lightDiag(), "ok");
     }
   } catch (e) {
     setStatus("画布预览失败：" + errText(e), "err");
@@ -4067,7 +4067,7 @@ async function apply(opts) {
   }
   if (done) {
     S.suppressUntil = Date.now() + 1800;
-    setStatus("已生成新图层「Relight 打光」；撤销后可继续调整", "ok");
+    setStatus("已生成新图层「Relight 打光」" + lightDiag() + "；撤销后可继续调整", "ok");
   }
 }
 
