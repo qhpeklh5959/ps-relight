@@ -79,7 +79,11 @@ var SLIDERS = [
   // 转角/俯仰在 B+B2 模型里不再参与方向（方向 = 每像素指向灯），
   // 但状态里仍保留这两个字段，避免旧存档/旧测试报错；UI 上不再生成。
   { key: "az", label: "灯头朝向", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
-  { key: "el", label: "灯头仰角", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "el", label: "灯头前后", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) {
+      // 0° = 灯头贴着画面（掠射，几乎照不亮正对镜头的面）；89° = 正对镜头
+      if (v < 8) return "贴画面";
+      return "正面 " + Math.round((v / 89) * 100) + "%";
+    } },
   { key: "intensity", label: "强度", min: 0, max: 400, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "ambient", label: "环境光", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
@@ -734,10 +738,13 @@ function paintBeam(x, y, ir, wr) {
   var trY = Math.cos(aAz) * Math.cos(aEl);
   var axis = Math.atan2(trY, trX);
   var coneA = clamp(S.params.beamCone, 5, 150);
+  // 扇形长度也要跟着前后滑杆走：越贴画面（el 小）越长，正对镜头（el 大）越短
+  var elFracBeam = Math.min(1, Math.max(0, Number(S.params.el) / 90));
+  var beamLen = 0.85 * (1.15 - 0.9 * elFracBeam);
   var geo = RL.shaftTrapezoid({
     axis: axis,
     coneDeg: coneA,
-    len: 0.85,
+    len: beamLen,
     near: 0.05 + (coneA / 150) * 0.06
   });
   var unit = Math.min(ir.width, ir.height);
@@ -3046,7 +3053,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.57.0";
+var BUILD = "3.58.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
