@@ -2976,7 +2976,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.43.0";
+var BUILD = "3.44.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4492,8 +4492,43 @@ function setupUi() {
     if (alsoAim) {
       S.sourceAz = d.az;
       S.sourceEl = d.el;
-      S.params.az = d.az;
-      S.params.el = d.el;
+      // Point the beam AT the subject: clicking places the lamp, and the light
+      // must land on the person, not somewhere along the previous aim.
+      var tgtX = 0.5;
+      var tgtY = 0.55;
+      if (S.subject && S.subject.w > 1 && S.subject.data) {
+        var mw2 = S.subject.w;
+        var mh2 = S.subject.h;
+        var ax2 = 0;
+        var ay2 = 0;
+        var aw2 = 0;
+        for (var yy3 = 0; yy3 < mh2; yy3 += 4) {
+          for (var xx3 = 0; xx3 < mw2; xx3 += 4) {
+            var v3 = S.subject.data[yy3 * mw2 + xx3];
+            if (v3 < 0.4) continue;
+            ax2 += xx3 * v3;
+            ay2 += yy3 * v3;
+            aw2 += v3;
+          }
+        }
+        if (aw2 > 1) {
+          tgtX = ax2 / aw2 / mw2;
+          tgtY = ay2 / aw2 / mh2;
+        }
+      }
+      var wantX = tgtX - d.rawX;
+      var wantY = tgtY - d.rawY;
+      if (Math.abs(wantX) + Math.abs(wantY) > 1e-3) {
+        var aimDeg = (Math.atan2(-wantX, wantY) * 180) / Math.PI;
+        aimDeg = (aimDeg + 360) % 360;
+        S.params.az = aimDeg;
+        // steepness follows how close the lamp is to the subject horizontally
+        var flat = Math.min(1, Math.sqrt(wantX * wantX + wantY * wantY) * 2.2);
+        S.params.el = Math.round(20 + 50 * flat);
+      } else {
+        S.params.az = d.az;
+        S.params.el = d.el;
+      }
       paintSlider(ctl.az);
       paintSlider(ctl.el);
     }
@@ -4504,7 +4539,6 @@ function setupUi() {
       S.lightX0 = S.lightX;
       S.lightY0 = S.lightY;
     }
-    paintSphere();
     scheduleSaveState();
     onParamChange("az", alsoAim ? false : true);
     var outside = S.lightX < 0 || S.lightX > 1 || S.lightY < 0 || S.lightY > 1;
