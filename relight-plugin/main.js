@@ -1839,6 +1839,16 @@ async function loadDepthFromLayer(targetLayer) {
   } catch (eGuard) {
     /* keep going if the layer list is unavailable */
   }
+  // A depth map must cover the WHOLE frame: with a layer mask the masked area
+  // reads back as black, which the plugin then treats as "infinitely far".
+  try {
+    if (layer.mask) {
+      setStatus("这张图带图层蒙版：蒙版外会被读成最远，深度会错。请先删除蒙版再读", "err");
+      return;
+    }
+  } catch (eMask) {
+    /* layer.mask unavailable: keep going */
+  }
   var size = docSize(d);
   var fit = normalFit(size.w, size.h);
   setStatus("正在读取深度图…");
@@ -3035,7 +3045,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.10.0";
+var BUILD = "3.10.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
