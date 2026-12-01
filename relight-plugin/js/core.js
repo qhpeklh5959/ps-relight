@@ -247,10 +247,21 @@
    * light plumbing
    * ------------------------------------------------------------------ */
 
-  function dirFromAzEl(azDeg, elDeg) {
+  function dirFromAzEl(azDeg, elDeg, headZ) {
     var az = (azDeg * Math.PI) / 180;
     var el = (elDeg * Math.PI) / 180;
-    return [Math.sin(az) * Math.cos(el), -Math.cos(az) * Math.cos(el), Math.sin(el)];
+    var x = Math.sin(az) * Math.cos(el);
+    var y = -Math.cos(az) * Math.cos(el);
+    var z = Math.sin(el);
+    var hz = numOr(headZ, 0);
+    if (hz !== 0) {
+      z += hz * 1.25;
+      var l = Math.sqrt(x * x + y * y + z * z) || 1;
+      x /= l;
+      y /= l;
+      z /= l;
+    }
+    return [x, y, z];
   }
 
   /** Kelvin -> nominal light RGB in 0..1 (Tanner Helland fit). */
@@ -1787,6 +1798,232 @@
    * Composite a greyscale lighting layer over the picture with soft-light.
    * opacity 0 leaves the picture untouched (identity still exact).
    */
+  /**
+   * 干净打光内核（3.60）：两尺度法线 + 线性差值照明 + 余量压缩 + 高光独立叠加。
+   *
+   * 和旧的柔光层相比：
+   *  - 不再把明暗压成一层 0..1 的"软光"，而是算**能量**，在线性空间按余量加；
+   *  - 法线分两个尺度：大尺度驱动明暗/高光，微细节只作很小的乘子，避免把
+   *    法线图上的斑点放大成"脏交界线"；
+   *  - 高光在合成之后叠加，强度滑杆能真的推动反光。
+   */
+  function buildCleanLight(field, prep) {
+    var w = field.w;
+    var h = field.h;
+    var n = w * h;
+
+    // ---- 两尺度法线 ----
+    // 「形体」决定大尺度法线有多平：数值越大，明暗只跟着大块面走
+    var structN = clamp(numOr(prep.structure, 50) / 100, 0, 1);
+    var r = Math.max(1, Math.round((0.002 + 0.012 * structN) * Math.min(w, h)));
+    var sxS = boxBlur1(field.sx, w, h, r);
+    var syS = boxBlur1(field.sy, w, h, r);
+    var detailKeep = clamp(numOr(prep.relief, 100) / 100, 0, 1.5);
+    var sxBase = sxS;
+    var syBase = syS;
+    var limit = 0.03 + 0.06 * clamp(numOr(prep.materialStrength, 0.6), 0, 1);
+    var sx = new Float32Array(n);
+    var sy = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var dx = clamp(field.sx[i] - sxS[i], -limit, limit) * detailKeep;
+      var dy = clamp(field.sy[i] - syS[i], -limit, limit) * detailKeep;
+      sx[i] = sxS[i] + dx;
+      sy[i] = syS[i] + dy;
+    }
+
+    var L = prep.L || [0, 0, 1];
+    // 原光方向必须带景深，否则「目标 == 原光」时仍差一个 z 分量，恒等破功。
+    // （旧内核的 L0 没带 headZ，这里在新内核里自己算一份，不动旧路径。）
+    var L0 = dirFromAzEl(numOr(prep.az0, 0), clamp(numOr(prep.el0, 40), 1, 89), numOr(prep.headZ, 0));
+    var inten = clamp(numOr(prep.intensity, 1), 0, 4);
+    var coneDeg = clamp(numOr(prep.beamCone, 60), 5, 150);
+    var cosCone = Math.cos((coneDeg * Math.PI) / 360);
+    var range = 0.25 + 1.1 * clamp(numOr(prep.softW, 0.6), 0, 1);
+    var px = numOr(prep.lightX, 0.5) * w;
+    var py = numOr(prep.lightY, 0.5) * h;
+    var aimX = numOr(prep.aimU, 0.5) * w;
+    var aimY = numOr(prep.aimV, 0.55) * h;
+    // 行进方向（-L 的屏幕投影）
+    var tx = -L[0];
+    var ty = -L[1];
+    var tl = Math.sqrt(tx * tx + ty * ty) || 1;
+    tx /= tl;
+    ty /= tl;
+
+    var specAmt = clamp(numOr(prep.specular, 0), 0, 1);
+    var specExp = 18 + 220 * clamp(numOr(prep.materialStrength, 0.6), 0, 1);
+    var specInten = 0.35 + 0.8 * inten;
+    var amb = clamp(numOr(prep.ambient, 0.3), 0, 1);
+
+    var E = new Float32Array(n);      // 漫反射能量
+    var S = new Float32Array(n);      // 高光能量
+    var Wt = new Float32Array(n);     // 光锥/距离权重（给丁达尔用）
+
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var idx = y * w + x;
+        var nl = Math.sqrt(sx[idx] * sx[idx] + sy[idx] * sy[idx] + 1);
+        var nx = sx[idx] / nl;
+        var ny = sy[idx] / nl;
+        var nz = 1 / nl;
+
+        var vx = x - px;
+        var vy = y - py;
+        var vl = Math.sqrt(vx * vx + vy * vy) || 1;
+        vx /= vl;
+        vy /= vl;
+        var cosA = vx * tx + vy * ty;
+        var cone = cosA <= -1 ? 0 : Math.pow(clamp((cosA - cosCone) / (1 - cosCone + 1e-6), 0, 1), 1.2);
+
+        var ddx = x / w - numOr(prep.aimU, 0.5);
+        var ddy = y / h - numOr(prep.aimV, 0.55);
+        var distN = Math.sqrt(ddx * ddx + ddy * ddy) / range;
+        var fall = 1 / (1 + distN * distN * 2.0);
+
+        var gate = cone * fall;
+        Wt[idx] = gate;
+
+        var nd = nx * L[0] + ny * L[1] + nz * L[2];
+        var nd0 = nx * L0[0] + ny * L0[1] + nz * L0[2];
+        // 软过渡（-0.12..0.30），交界是渐变而不是折角
+        var tNew = clamp((nd + 0.12) / 0.42, 0, 1);
+        var tOld = clamp((nd0 + 0.12) / 0.42, 0, 1);
+        var shNew = tNew * tNew * (3 - 2 * tNew);
+        var shOld = tOld * tOld * (3 - 2 * tOld);
+        var dn = shNew - shOld;
+        if (dn < 0) dn *= 0.45;
+
+        E[idx] = inten * 1.15 * gate * dn * (0.8 + 0.5 * clamp(numOr(prep.materialStrength, 0.6), 0, 1));
+
+        if (specAmt > 0) {
+          // 高光只吃**大尺度**法线：微细节里的布料纹理不该决定反光，
+          // 否则就是那些顺着布纹的白色条纹
+          var bn = Math.sqrt(sxBase[idx] * sxBase[idx] + syBase[idx] * syBase[idx] + 1);
+          var bnx = sxBase[idx] / bn;
+          var bny = syBase[idx] / bn;
+          var bnz = 1 / bn;
+          // 新光和原光的半向量都用同一种构造（L + view），
+          // 这样"目标光 == 原光"时两项严格相等，恒等不破
+          var hzl = L[2] + 1;
+          var hll = Math.sqrt(L[0] * L[0] + L[1] * L[1] + hzl * hzl) || 1;
+          var nh = clamp(bnx * (L[0] / hll) + bny * (L[1] / hll) + bnz * (hzl / hll), 0, 1);
+          var h0z = L0[2] + 1;
+          var h0l = Math.sqrt(L0[0] * L0[0] + L0[1] * L0[1] + h0z * h0z) || 1;
+          var nh0 = clamp(bnx * (L0[0] / h0l) + bny * (L0[1] / h0l) + bnz * (h0z / h0l), 0, 1);
+          var fres = 0.25 + 0.75 * Math.pow(1 - Math.max(0, bnz), 3);
+          var sp = Math.pow(nh, specExp) - Math.pow(nh0, specExp);
+          S[idx] = sp > 0 ? sp * specAmt * 2.4 * fres * specInten * gate : 0;
+        }
+      }
+    }
+
+    // 光锥内归一化：宽光束不该因为面积变大而变暗
+    var sum = 0;
+    for (i = 0; i < n; i++) sum += E[i];
+    var mean = sum / Math.max(1, n);
+    if (mean > 1e-5) {
+      var k = 1 / Math.sqrt(Math.max(0.035, mean));
+      if (k > 2.4) k = 2.4;
+      if (k < 0.6) k = 0.6;
+      for (i = 0; i < n; i++) { E[i] *= k; S[i] *= Math.min(1.6, k); }
+    }
+
+    // 蒙版
+    if (prep.subjectMask) {
+      var mk = prep.subjectMask;
+      for (var y2 = 0; y2 < h; y2++) {
+        for (var x2 = 0; x2 < w; x2++) {
+          var gx = Math.min(mk.w - 1, Math.max(0, Math.round((x2 / w) * (mk.w - 1))));
+          var gy = Math.min(mk.h - 1, Math.max(0, Math.round((y2 / h) * (mk.h - 1))));
+          var mv = clamp(mk.data[gy * mk.w + gx], 0, 1);
+          var j = y2 * w + x2;
+          E[j] *= mv;
+          S[j] *= mv;
+        }
+      }
+    }
+
+    // 环境光：作为"已有补光"，压低新光的作用（和旧语义一致）
+    var ambK = 1 - amb * 0.75;
+    for (i = 0; i < n; i++) { E[i] *= ambK; }
+
+    return { e: E, s: S, gate: Wt, w: w, h: h };
+  }
+
+  /** 一维可分离盒式模糊（给两尺度法线用）。 */
+  function boxBlur1(src, w, h, r) {
+    if (!(r > 0)) return src.slice(0);
+    var n = w * h;
+    var tmp = new Float32Array(n);
+    var out = new Float32Array(n);
+    var x;
+    var y;
+    var acc;
+    for (y = 0; y < h; y++) {
+      var row = y * w;
+      acc = 0;
+      for (x = -r; x <= r; x++) acc += src[row + (x < 0 ? 0 : x >= w ? w - 1 : x)];
+      for (x = 0; x < w; x++) {
+        tmp[row + x] = acc / (2 * r + 1);
+        var ox = x - r;
+        var ix = x + r + 1;
+        acc -= src[row + (ox < 0 ? 0 : ox >= w ? w - 1 : ox)];
+        acc += src[row + (ix < 0 ? 0 : ix >= w ? w - 1 : ix)];
+      }
+    }
+    for (x = 0; x < w; x++) {
+      acc = 0;
+      for (y = -r; y <= r; y++) acc += tmp[(y < 0 ? 0 : y >= h ? h - 1 : y) * w + x];
+      for (y = 0; y < h; y++) {
+        out[y * w + x] = acc / (2 * r + 1);
+        var oy = y - r;
+        var iy = y + r + 1;
+        acc -= tmp[(oy < 0 ? 0 : oy >= h ? h - 1 : oy) * w + x];
+        acc += tmp[(iy < 0 ? 0 : iy >= h ? h - 1 : iy) * w + x];
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 把干净内核的结果合成到像素上：线性空间、按余量压缩，高光最后叠加。
+   */
+  function applyCleanLight(src, w, h, comps, light, prep, extra) {
+    var out = new Uint8Array(w * h * comps);
+    var E = light.e;
+    var S = light.s;
+    var tint = prep.lightColor || [1, 1, 1];
+    var ex = extra || null;
+    var inv = 1 / 2.4;
+    for (var i = 0; i < w * h; i++) {
+      var o = i * comps;
+      var e = E[i];
+      var sp = S[i];
+      var add = ex ? ex[i] : 0;      // 丁达尔/雾的加性项（0..1 灰阶）
+      for (var c = 0; c < 3; c++) {
+        var v = src[o + c] / 255;
+        var lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        var head = lin < 0.996 ? 0.996 - lin : 0.004;
+        var gain = head * (1 - Math.exp(-e / head));
+        var lin2 = lin + gain * tint[c];
+        if (sp > 0) {
+          var head2 = lin2 < 0.996 ? 0.996 - lin2 : 0.004;
+          lin2 += head2 * (1 - Math.exp(-sp / head2));
+        }
+        if (add > 0) {
+          var head3 = lin2 < 0.996 ? 0.996 - lin2 : 0.004;
+          lin2 += head3 * (1 - Math.exp(-add / head3));
+        }
+        if (lin2 < 0) lin2 = 0; else if (lin2 > 1) lin2 = 1;
+        var srgb = lin2 <= 0.0031308 ? lin2 * 12.92 : 1.055 * Math.pow(lin2, inv) - 0.055;
+        if (srgb < 0) srgb = 0; else if (srgb > 1) srgb = 1;
+        out[o + c] = Math.round(srgb * 255);
+      }
+      for (var c2 = comps > 3 ? 3 : comps; c2 < comps; c2++) out[o + c2] = src[o + c2];
+    }
+    return out;
+  }
+
   function applySoftLight(src, w, h, comps, lightMap, prep) {
     var out = new Uint8Array(w * h * comps);
     var mw = lightMap.w;
@@ -3584,6 +3821,9 @@
     featherMask: featherMask,
     looksLikeNormals: looksLikeNormals,
     applySoftLight: applySoftLight,
+    buildCleanLight: buildCleanLight,
+    applyCleanLight: applyCleanLight,
+    boxBlur1: boxBlur1,
     fieldDownsample: fieldDownsample,
     tyndallField: tyndallField,
     solveLightFromNormals: solveLightFromNormals,
