@@ -2395,6 +2395,28 @@ async function refreshSource(forceEstimate) {
     var comps = idata.components || (idata.hasAlpha ? 4 : 3);
     var bytes = await imageBytes(idata);
     S.src = { w: idata.width, h: idata.height, comps: comps, data: bytes };
+    // a blank read is the #1 reason "nothing changes": every preview/canvas render
+    // would then be identical to the source. Say so instead of rendering silently.
+    (function () {
+      var n2 = Math.min(60000, idata.width * idata.height);
+      var step2 = Math.max(1, Math.floor((idata.width * idata.height) / n2));
+      var sum = 0, sum2 = 0, cnt = 0, mn = 255, mx = 0;
+      for (var q3 = 0; q3 < idata.width * idata.height; q3 += step2) {
+        var v3 = bytes[q3 * comps];
+        sum += v3; sum2 += v3 * v3; cnt++;
+        if (v3 < mn) mn = v3;
+        if (v3 > mx) mx = v3;
+      }
+      var m3 = sum / cnt;
+      var sd3 = Math.sqrt(Math.max(0, sum2 / cnt - m3 * m3));
+      S.srcStats = { mean: m3, sd: sd3, mn: mn, mx: mx };
+      previewLog("source read " + idata.width + "x" + idata.height + " mean=" + m3.toFixed(1) +
+        " sd=" + sd3.toFixed(1) + " range=" + mn + "-" + mx);
+      if (sd3 < 3) {
+        setStatus("读到的画面几乎是纯色（均值 " + m3.toFixed(0) + "，标准差 " + sd3.toFixed(1) +
+          "）：检查图层是否被隐藏、或活动图层是空的", "err");
+      }
+    })();
     S.mat = null;
     S.matKey = "";
     S.beforeURL = PNG.dataURL(S.src.w, S.src.h, packRGB(S.src.data, comps), false);
@@ -2917,7 +2939,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.38.0";
+var BUILD = "3.38.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3533,8 +3555,12 @@ async function updateCanvasPreview(forceWrite) {
     );
     S.suppressUntil = Date.now() + 600;
     if (typeof S.lastRenderDelta === "number" && S.lastRenderDelta < 0.5) {
-      var why = "预览没有产生任何变化";
-      if (Math.abs((S.params.az || 0) - (S.sourceAz || 0)) < 0.5 && Math.abs((S.params.el || 0) - (S.sourceEl || 0)) < 0.5) {
+      var why = "预览没有产生任何变化（meanΔ " +
+        Number(S.lastRenderDelta).toFixed(2) + "）";
+      if (!S.softMode) {
+        why += "：当前是「倍率」模式——它按比例放大原有亮度，暗的地方乘多少还是暗。" +
+          "点一下算法按钮切到「柔光」再试";
+      } else if (Math.abs((S.params.az || 0) - (S.sourceAz || 0)) < 0.5 && Math.abs((S.params.el || 0) - (S.sourceEl || 0)) < 0.5) {
         why += "：当前灯头角度就是原光角度（拖一下方向盘或改色温再看）";
       } else if (S.subject && (S.subject.coverage || 0) > 0 && S.params.subjectOnly > 50) {
         why += "：主体蒙版覆盖 " + Math.round((S.subject.coverage || 0) * 100) + "%，可能没盖到要打光的地方";
