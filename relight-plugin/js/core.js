@@ -1027,7 +1027,9 @@
     var coneA = clamp(numOr(o.coneDeg, 70), 5, 150);
     var coneHalf = (coneA * Math.PI) / 360;
     var halfW = (0.10 + 0.42 * (coneA / 150)) * numOr(o.widthScale, 1);
-    var reach = 0.55 + 0.85 * (coneA / 150);
+    // long enough to cross the whole frame: the shafts used to stop ~1.4 frame
+    // lengths from the lamp, so they read as a patch instead of a beam
+    var reach = 2.0 + 0.9 * (coneA / 150);
     var softE = 0.22;
     var out = new Float32Array(w * h);
     var band = o.outBand || null;
@@ -1051,7 +1053,7 @@
         if (Math.abs(localU) > rayW) continue;
         var across = Math.abs(localU) / Math.max(1e-4, rayW);
         var along = v3 / Math.max(0.05, reach);
-        if (along < -softE || along > 1 + softE) continue;
+        if (along < -0.55 || along > 1 + softE) continue;
         // each shaft gets its own brightness so they do not look stamped
         var raySeed = (slotIdx * 2654435761) % 1000 / 1000;
         var rayGain = 0.55 + 0.75 * raySeed;
@@ -1060,7 +1062,7 @@
         // to eat everything close to the lamp)
         var edgeF = 1;
         var edgeA = 1 - smoothStep01((across - 1) / softE);
-        var edgeV = smoothStep01((along + softE) / softE) * (1 - smoothStep01((along - 1) / softE));
+        var edgeV = smoothStep01((along + 0.55) / 0.55) * (1 - smoothStep01((along - 1) / softE));
         var lit = (blurred[y3 * w + x3] - lo) / (1 - lo);
         if (lit <= 0) continue;
         var wgt = edgeA * edgeV * edgeF;
