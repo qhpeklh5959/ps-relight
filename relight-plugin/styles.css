@@ -869,23 +869,28 @@ body {
 
 /* 两列网格：一行一个按钮太占地方，短标签 + title 悬停提示 */
 .toolgrid {
-  /* UXP 的 WebKit 不支持 grid：用 flex + 50% 基准做两列，避免按钮整个消失 */
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 6px 0;
+  /* UXP 的 WebKit 对 flex 百分比不可靠（grid 更是整组消失），这里用最原始的
+     inline-block + 百分比宽度：两个按钮 44% + 两侧 4% 余量，加起来 96% 不会换行 */
+  display: block;
+  margin: 6px 0 0;
+  font-size: 0;               /* 去掉 inline-block 之间的空隙 */
 }
 .toolgrid .btn {
-  flex: 1 1 46%;
-  min-width: 0;
+  display: inline-block;
+  width: 44%;
+  margin: 0 4% 6px 0;
+  vertical-align: top;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .toolgrid .btn.wide {
-  flex: 1 1 100%;
+  width: 92%;
+  margin-right: 4%;
 }
 .tools-card > .btn.wide {
   width: 100%;
   display: block;
 }
+

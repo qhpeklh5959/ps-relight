@@ -3035,7 +3035,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.18.0";
+var BUILD = "3.19.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4335,7 +4335,7 @@ function setupUi() {
   if (dom.btnNormSize) {
     dom.btnNormSize.textContent = "法线尺寸 " + (S.comfyExport || 2048);
     dom.btnNormSize.addEventListener("click", function () {
-      var sizes = [4096, 3072, 2048, 1536, 1024];
+      var sizes = [8192, 4096, 3072, 2048, 1536, 1024];
       var idx = sizes.indexOf(S.comfyExport || 2048);
       S.comfyExport = sizes[(idx + 1) % sizes.length];
       dom.btnNormSize.textContent = "法线尺寸 " + S.comfyExport;
