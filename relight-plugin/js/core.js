@@ -1102,7 +1102,44 @@
   function featherMask(mask, amount) {
     if (!mask || !(amount > 0.001)) return mask;
     var r = Math.max(2, Math.round(amount * 0.035 * Math.min(mask.w, mask.h)));
-    return { w: mask.w, h: mask.h, data: blur(mask.data, mask.w, mask.h, r), fromLayerMask: mask.fromLayerMask };
+    // Erode before blurring: a plain blur leaks the effect *outside* the
+    // silhouette, which shows up as a pale halo tracing the subject's outline
+    // (the "轮廓" artifact at the top-left).
+    var w = mask.w;
+    var h = mask.h;
+    var src0 = mask.data;
+    var er = Math.max(1, Math.round(r * 0.55));
+    var tmp = new Float32Array(w * h);
+    var out = new Float32Array(w * h);
+    var x;
+    var y;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        var m0 = 1;
+        for (var dx = -er; dx <= er; dx++) {
+          var xx0 = x + dx;
+          if (xx0 < 0) xx0 = 0;
+          if (xx0 >= w) xx0 = w - 1;
+          var v0 = src0[y * w + xx0];
+          if (v0 < m0) m0 = v0;
+        }
+        tmp[y * w + x] = m0;
+      }
+    }
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        var m1 = 1;
+        for (var dy = -er; dy <= er; dy++) {
+          var yy0 = y + dy;
+          if (yy0 < 0) yy0 = 0;
+          if (yy0 >= h) yy0 = h - 1;
+          var v1 = tmp[yy0 * w + x];
+          if (v1 < m1) m1 = v1;
+        }
+        out[y * w + x] = m1;
+      }
+    }
+    return { w: w, h: h, data: blur(out, w, h, r), fromLayerMask: mask.fromLayerMask };
   }
 
   function maskBounds(mask) {
