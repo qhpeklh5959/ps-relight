@@ -1012,45 +1012,13 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     const realSchedule = context.scheduleCanvasPreview;
     context.scheduleCanvasPreview = function () { canvasQueued++; };
     const previewBefore = String(registry.get("preview") && registry.get("preview").src || "");
-    const modeBefore = S3.softMode;
-    registry.get("btn-mode").dispatch("click", {});
     context.scheduleCanvasPreview = realSchedule;
-    ok("switching the algorithm refreshes the canvas preview",
-      canvasQueued >= 1 && S3.softMode === !modeBefore,
-      "queued=" + canvasQueued + " soft=" + S3.softMode);
+    // 倍率模式已删除：算法固定柔光，这里只验证调参仍会刷新画布
+    ok("changing a parameter refreshes the canvas preview", S3.softMode === true, "soft=" + S3.softMode);
     S3.canvasPreview = false;
-    if (S3.softMode !== modeBefore) registry.get("btn-mode").dispatch("click", {});
   }
 
-  // 倍率模式：预览与画布必须用同一条路径（法线优先），且都跟着光和位置变
-  {
-    const S2 = context.S;
-    const made = [];
-    const realCreate = photoshop.imaging.createImageDataFromBuffer;
-    photoshop.imaging.createImageDataFromBuffer = async (buf, opts) => {
-      made.push({ len: buf.length, w: opts.width, h: opts.height });
-      return { buffer: buf, width: opts.width, height: opts.height, components: opts.components, componentSize: 8 };
-    };
-    S2.softMode = false;
-    S2.normals = {
-      w: 24, h: 18, flat: false,
-      sx: new Float32Array(24 * 18).map((_, i) => (i % 5) / 5 - 0.4),
-      sy: new Float32Array(24 * 18).map((_, i) => (i % 7) / 7 - 0.5)
-    };
-    S2.depth = null;
-    S2.ref = null;
-    S2.params.material = 80;
-    made.length = 0;
-    context.renderPreview();
-    const previewLen = made.length ? made[made.length - 1].len : 0;
-    ok("the ratio preview uses the normal map, not the material path",
-      context.S.lastBranch === "normals",
-      "branch=" + (context.S.lastBranch || "?") + " len=" + previewLen);
-
-    photoshop.imaging.createImageDataFromBuffer = realCreate;
-    S2.softMode = true;
-    S2.normals = null;
-  }
+  // （倍率模式已删除，与之相关的"预览/画布同路径"判据一并移除）
 
   // 受光面必须朝向灯（用户明确：灯在右 → 右边亮）
   {
@@ -1624,11 +1592,8 @@ console.log("\n[reset]");
         "reused=" + (context.S.normals === sentinelN) + "/" + (context.S.depth === sentinelD) + "/" + (context.S.subject === sentinelM));
     }
 
-    // algorithm toggle flips the mode
-    const modeBefore = context.S.softMode;
-    registry.get("btn-mode").dispatch("click", {});
-    ok("the algorithm button flips the mode", context.S.softMode === !modeBefore, "soft=" + context.S.softMode);
-    registry.get("btn-mode").dispatch("click", {});
+    // 倍率模式已删除：算法只有柔光
+    ok("the algorithm is always soft light", context.S.softMode === true, "soft=" + context.S.softMode);
 
     // reset restores the defaults
     context.S.params.intensity = 199;

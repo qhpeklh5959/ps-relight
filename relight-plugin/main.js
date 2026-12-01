@@ -140,7 +140,8 @@ var S = {
   subjectNormals: false,
   normalsRaw: null,
   subject: null,     // {w,h,data:Float32Array 0..1} from a Photoshop selection
-  softMode: true,   // soft-light lighting layer (retoucher style) vs ratio multiply
+  // 倍率模式已删除（3.47）：柔光是唯一算法
+  softMode: true,
   canvasPreview: false, // render the result onto the canvas while adjusting
   previewLayerId: 0,
   canvasTimer: 0,
@@ -3029,7 +3030,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.46.0";
+var BUILD = "3.47.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3065,7 +3066,7 @@ function emptyState() {
 }
 
 function setButtonsEnabled(on) {
-  [dom.btnAdopt, dom.btnApply, dom.btnSave, dom.btnReset, dom.btnEstimate, dom.btnAlign, dom.btnDepth, dom.btnCanvas, dom.btnPrompt, dom.btnFuse, dom.btnUseSel, dom.btnComfy, dom.btnFlipY, dom.btnSubNorm, dom.btnNormSize, dom.btnMode, dom.btnOneClick, dom.btnHideAux, dom.btnReload].forEach(function (b) {
+  [dom.btnAdopt, dom.btnApply, dom.btnSave, dom.btnReset, dom.btnEstimate, dom.btnAlign, dom.btnDepth, dom.btnCanvas, dom.btnPrompt, dom.btnFuse, dom.btnUseSel, dom.btnComfy, dom.btnFlipY, dom.btnSubNorm, dom.btnNormSize, dom.btnOneClick, dom.btnHideAux, dom.btnReload].forEach(function (b) {
     if (b) b.disabled = !on || S.busy;
   });
 }
@@ -3362,17 +3363,6 @@ async function renderInto(d, layer, label, force, cap) {
     outLightSize = lw + "x" + lh;
     out = RL.applySoftLight(src, w, h, comps,
       RL.buildSoftLightMap(downsampleCached(sField, lw), sPrep), sPrep);
-  }
-
-  // ratio mode with a real normal map: use it. The canvas used to fall through
-  // to the material path here, so the painted result ignored the normals the
-  // preview was built from (that is why the canvas preview felt broken).
-  if (!out && !S.softMode && S.normals) {
-    var nField = RL.fieldDownsample(S.normals, LIGHTMAP_MAX);
-    var nPrep = RL.prepare(coreParams(), nField.w, nField.h);
-    out = RL.applyLightMap(src, w, h, comps, RL.buildLightMapFromNormals(nField, nPrep), nPrep);
-    S.lastBranch = "normals";
-    previewLog("canvas branch=normals " + S.normals.w + "x" + S.normals.h);
   }
 
   if (!out && S.depth && S.depthLayerId) {
@@ -4310,7 +4300,6 @@ function setupUi() {
   dom.btnFuse = el("btn-fuse");
   dom.btnHideAux = el("btn-hideaux");
   dom.btnReload = el("btn-reload");
-  dom.btnMode = el("btn-mode");
   dom.moreTools = el("more-tools");
   dom.promptBox = el("prompt-box");
   dom.selInfo = el("sel-info");
@@ -4319,25 +4308,6 @@ function setupUi() {
   dom.btnCanvas = el("btn-canvas");
   dom.btnPrompt = el("btn-prompt");
 
-  if (dom.btnMode) {
-    dom.btnMode.addEventListener("click", function () {
-      S.softMode = !S.softMode;
-      dom.btnMode.textContent = S.softMode ? "算法 柔光" : "算法 倍率";
-      dom.btnMode.className = "btn tiny" + (S.softMode ? " on" : "");
-      scheduleSaveState();
-      renderPreview();
-      // the canvas is a separate render pass: without this it kept the old
-      // algorithm until some other slider forced an update
-      scheduleCanvasPreview(0);
-      if (typeof updateDepthInfo === "function") updateDepthInfo();
-      if (typeof updateSelInfo === "function") updateSelInfo();
-      setStatus(
-        S.softMode
-          ? "算法：柔光（默认，推荐）· 画布预览已同步"
-          : "算法：倍率（更硬，适合静物）· 画布预览已同步"
-      );
-    });
-  }
   if (dom.btnHideAux) {
     dom.btnHideAux.addEventListener("click", function () {
       hideAuxLayers();
