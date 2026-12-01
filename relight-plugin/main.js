@@ -78,8 +78,8 @@ var DEFAULT_EL = 40;
 var SLIDERS = [
   // 转角/俯仰在 B+B2 模型里不再参与方向（方向 = 每像素指向灯），
   // 但状态里仍保留这两个字段，避免旧存档/旧测试报错；UI 上不再生成。
-  { key: "az", label: "灯头转角", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, hidden: true, fmt: function (v) { return Math.round(v) + "°"; } },
-  { key: "el", label: "灯头俯仰", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, hidden: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "az", label: "灯头朝向", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "el", label: "灯头仰角", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
   { key: "intensity", label: "强度", min: 0, max: 400, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "ambient", label: "环境光", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
@@ -3096,7 +3096,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.31.0";
+var BUILD = "3.32.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

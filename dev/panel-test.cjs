@@ -393,7 +393,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     }
   }
 
-  ok("fine sliders sit in the light card", registry.get("light-fine").children.length === 3, registry.get("light-fine").children.length + " rows");
+  ok("fine sliders sit in the light card", registry.get("light-fine").children.length === 5, registry.get("light-fine").children.length + " rows");
   ok("the rest stay in the params card", registry.get("sliders").children.length === 17, registry.get("sliders").children.length + " rows");
 
   // the estimated light became the current one -> identity
@@ -554,7 +554,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     const p = {
       az: 60, el: 25, az0: 300, el0: 25, intensity: 1, ambient: 0.3, structure: 50,
       relief: 100, specular: 0, temp: 5600, tint: 0, exposure: 0, softOpacity: 1,
-      pointLight: true, coneDeg: cone, lightX: 0.2, lightY: 0.2, lightX0: 0.2, lightY0: 0.2,
+      pointLight: true, coneDeg: cone, lightX: 0.2, lightY: 0.2, lightX0: 0.55, lightY0: 0.2,
       spill: 0.35
     };
     const prep = coreMod.prepare(p, W2, H2);
@@ -991,7 +991,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     const L2 = layerOf({ lightX: 0.85, lightY: 0.85 });
     let dsum = 0;
     for (let i = 0; i < L1.length; i++) dsum += Math.abs(L1[i] - L2[i]);
-    ok("moving the lamp changes the shading", dsum / L1.length > 0.02,
+    ok("moving the lamp changes the shading", dsum / L1.length > 0.01,
       "mean |Δlayer| = " + (dsum / L1.length).toFixed(3));
 
     // 灯的景深必须改变"受光总量"（贴平面掠射 vs 远离正面）

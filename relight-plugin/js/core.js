@@ -1173,7 +1173,7 @@
     return v < 0 ? 0 : v > 1 ? 1 : v * v * (3 - 2 * v);
   }
 
-  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg, farDir, aimU, aimV) {
+  function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg, farDir, aimU, aimV, headL) {
     if (!sectorConeDeg) sectorConeDeg = 60;
     if (!sectorAxis) { sectorAxis = [1, 0]; sectorCos = -2; sectorCosOuter = -2; }
     var unitPx = Math.min(w, h);
@@ -1209,11 +1209,12 @@
         // Blend the per-pixel direction with the global lamp→subject direction:
         // a pure point lamp makes the face read flat (every normal points at the
         // camera), which is why "灯在左下" did not look like it came from there.
-        var gdx = numOr(aimU, 0.5) * w - px;
-        var gdy = numOr(aimV, 0.55) * h - py;
-        var gdz = zL;   // same sign convention as lz (light comes from the front)
-        var gdl = Math.sqrt(gdx * gdx + gdy * gdy + gdz * gdz) || 1;
-        gdx /= gdl; gdy /= gdl; gdz /= gdl;
+        // The global part of the direction is the lamp HEAD's aim (转角/俯仰),
+        // not "lamp → subject": that is what lets you keep the lamp at the upper
+        // left and still throw the light to the lower left.
+        var gdx = headL[0];
+        var gdy = headL[1];
+        var gdz = headL[2];
         var DIRBLEND = 0.6;
         if (farDir) {
           // distant lamp: every pixel sees the same direction (parallel rays)
@@ -1311,11 +1312,14 @@
           // A real spotlight is a 3D CONE, not a 2D wedge: the axis points from
           // the lamp at the subject (including depth), so its footprint on the
           // picture is a conic spot around the subject, not a fan.
-          var subjX = numOr(aimU, 0.5) * w;
-          var subjY = numOr(aimV, 0.55) * h;
-          var ax3 = subjX - px;
-          var ay3 = subjY - py;
-          var az3 = -zL;
+          // the CONE follows the head aim too, not "lamp → subject": that is what
+          // lets you keep the lamp at the upper left and throw the pool down-left
+          var hlx = headL ? headL[0] : 0;
+          var hly = headL ? headL[1] : 0;
+          var hlz = headL ? headL[2] : 1;
+          var ax3 = -hlx;
+          var ay3 = -hly;
+          var az3 = -hlz;
           var al3 = Math.sqrt(ax3 * ax3 + ay3 * ay3 + az3 * az3) || 1;
           ax3 /= al3; ay3 /= al3; az3 /= al3;
           var dx3 = x - px;
@@ -1472,7 +1476,7 @@
       var secAx = prep.sectorAxis;
       var secCos = prep.sectorCos;
       var secOut = prep.sectorCosOuter;
-      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV);
+      var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV, prep.headL || prep.L);
       // area normalisation: a narrow beam covers a small area, so the same light
       // piles up and everything got brighter as the cone narrowed. Normalise by
       // sqrt(coverage) so widening no longer reads as "the light died".
@@ -1485,7 +1489,7 @@
         Math.abs(aim[0] - aim0[0]) < 1e-4 && Math.abs(aim[1] - aim0[1]) < 1e-4;
       // the *original* light is the reference: it must not be softened, or the
       // range slider cancels itself out (both terms move together)
-      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV);
+      var lam0 = sameLamp ? lam : lampShade(sx, sy, w, h, px0, py0, aim0, zL, prep.corePow, 0, prep.spill, prep.coneCos, prep.coneOuterCos, 0, null, 0, prep.L0, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV, prep.headL || prep.L);
       // normalise for "the lamp is nearer/further from the picture plane": moving
       // the lamp must not silently darken the whole subject (强度 should decide)
       var lamSum = 0;
@@ -3156,7 +3160,17 @@
         var sf = rowBuf[xx * 2 + 1];
         // the gel must fade out with the subject mask: applied globally it tinted
         // the umbrella and the leaves, which is what read as "光斑 outside"
-        var gelW = given ? gconf : 1;
+        // Without a subject mask the gel used to tint the ENTIRE frame (that is
+        // the magenta cast in 倍率 mode). Gate it by how much this pixel was
+        // actually lit instead.
+        var gelW;
+        if (given) {
+          gelW = gconf;
+        } else {
+          gelW = (kk - 1) * 2.2;
+          if (gelW < 0) gelW = 0;
+          else if (gelW > 1) gelW = 1;
+        }
         var trW = 1 + (tr - 1) * gelW;
         var tgW = 1 + (tg - 1) * gelW;
         var tbW = 1 + (tb - 1) * gelW;
