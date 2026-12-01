@@ -2034,8 +2034,9 @@
   function cleanExtras(src, w, h, comps, prep, gate, turnDeg) {
     var n = w * h;
     var out = new Float32Array(n);
+    var veil = new Float32Array(n);
     var turnK = clamp(numOr(turnDeg, 0) / 45, 0, 1);
-    if (turnK <= 0.001) return out;
+    if (turnK <= 0.001) return { add: out, veil: veil };
 
     if (numOr(prep.tyndall, 0) > 0.001) {
       var lum = new Float32Array(n);
@@ -2063,10 +2064,10 @@
       }
     }
 
+    // 雾 = 向"空气色"混合（提亮 + 降对比 + 冷调），再叠一层低频絮状起伏，
+    // 这样才有空间感；单纯加灰阶只会"发灰"，看着不像雾。
     if (numOr(prep.hazeStrength, 0) > 0.001) {
-      // 雾只是"远处空气更厚"的一点点提亮。原来 0.25 的系数会把整幅提亮 +43 灰阶，
-      // 画面发灰；0.025 才是雾，不是蒙一层纱。
-      var hz = clamp(numOr(prep.hazeStrength, 0), 0, 1) * 0.025 * turnK;
+      var hazeAmt = clamp(numOr(prep.hazeStrength, 0), 0, 1) * 0.40 * turnK;
       var lx0 = numOr(prep.lightX, 0.5);
       var ly0 = numOr(prep.lightY, 0.5);
       var mk2 = prep.subjectMask;
@@ -2074,14 +2075,16 @@
         for (var x = 0; x < w; x++) {
           var ddx = x / w - lx0;
           var ddy = y / h - ly0;
-          var dd = Math.sqrt(ddx * ddx + ddy * ddy);
-          var hzv = hz * Math.min(1, dd) * 0.5;
+          var dd = Math.min(1.4, Math.sqrt(ddx * ddx + ddy * ddy));
+          // 距离灯越远雾越厚；再乘一层慢变化的絮状噪声（0.55..1.0）
+          var nv = 0.72 + 0.28 * valueNoise((x / w) * 3.1 + 11, (y / h) * 2.2 + 5, 9);
+          var hzv = hazeAmt * Math.min(1, dd * 1.15) * nv;
           if (mk2) {
             var gx2 = Math.min(mk2.w - 1, Math.max(0, Math.round((x / w) * (mk2.w - 1))));
             var gy2 = Math.min(mk2.h - 1, Math.max(0, Math.round((y / h) * (mk2.h - 1))));
-            hzv *= 1 - clamp(mk2.data[gy2 * mk2.w + gx2], 0, 1);
+            hzv *= 1 - clamp(mk2.data[gy2 * mk2.w + gx2], 0, 1) * 0.85;
           }
-          out[y * w + x] += hzv;
+          veil[y * w + x] = clamp(hzv, 0, 0.8);
         }
       }
     }
@@ -2107,7 +2110,7 @@
         }
       }
     }
-    return out;
+    return { add: out, veil: veil };
   }
 
   /**
@@ -2137,7 +2140,8 @@
       }
       var e = E[li];
       var sp = S[li];
-      var add = ex ? ex[li] : 0;      // 丁达尔/雾的加性项（0..1 灰阶）
+      var add = ex ? (ex.add ? ex.add[li] : ex[li]) : 0;   // 丁达尔/阴影的加性项
+      var veilAmt = ex && ex.veil ? ex.veil[li] : 0;       // 空气雾：向雾色混合的比例
       for (var c = 0; c < 3; c++) {
         var v = src[o + c] / 255;
         var lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
@@ -2150,6 +2154,12 @@
         if (sp > 0) {
           var head2 = lin2 < 0.996 ? 0.996 - lin2 : 0.004;
           lin2 += head2 * (1 - Math.exp(-sp / head2));
+        }
+        if (veilAmt > 0.0005) {
+          // 向"空气色"混合：同时提亮暗部、压低对比，才像空气
+          // 雾色本身不能太亮，否则夜色照片会被整层抬成中灰（那是发灰，不是雾）
+          var fogC = (prep.fogColor ? prep.fogColor[c] : tint[c]) * 0.26;
+          lin2 = lin2 * (1 - veilAmt) + fogC * veilAmt;
         }
         if (add > 0) {
           var head3 = lin2 < 0.996 ? 0.996 - lin2 : 0.004;
