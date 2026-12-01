@@ -1837,6 +1837,13 @@ async function loadDepthFromLayer(targetLayer) {
     if (RL.looksLikeNormals(depthBytes, idata.width, idata.height, comps)) {
       // a real normal map: no derivative estimation, no polarity guessing
       var nf = RL.fieldFromNormals(depthBytes, idata.width, idata.height, comps);
+      // 法线图在暗部常有斑点（Marigold 等模型），材质感一高就被放大成脏交界线；
+      // 先做可分离中值去噪，脊线保留、斑点去掉（2731x4096 约 0.3 s，只在载入时做一次）
+      try {
+        nf = RL.denoiseNormals(nf);
+      } catch (eDen) {
+        previewLog("denoise failed: " + errText(eDen));
+      }
       // A normal layer that sits at an offset (or covers only part of the canvas)
       // makes the shading land somewhere else than the photo — the "the mouth in
       // the light patch is not the mouth in the mask" artifact. Record its bounds
@@ -3053,7 +3060,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.58.0";
+var BUILD = "3.59.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -964,6 +964,94 @@
    * widens with distance (光束张角 decides how much). Shared by the renderer and
    * by the on-screen guide, so the two can never disagree.
    */
+  /**
+   * Speckle removal for the normal field. A full 3x3 median costs 8 s on a
+   * 2731x4096 map, so this is a separable median-of-3 (horizontal then vertical):
+   * same effect on isolated speckle, far cheaper. Median preserves ridges.
+   */
+  function denoiseNormals(field) {
+    if (!field || !field.sx) return field;
+    var w = field.w;
+    var h = field.h;
+    var n = w * h;
+    var dx2 = new Float32Array(n);
+    var dy2 = new Float32Array(n);
+    var outX = new Float32Array(n);
+    var outY = new Float32Array(n);
+    for (var c = 0; c < 2; c++) {
+      var a = c === 0 ? field.sx : field.sy;
+      var o = c === 0 ? outX : outY;
+      var y;
+      var x;
+      var i;
+      for (y = 0; y < h; y++) {
+        var row = y * w;
+        for (x = 0; x < w; x++) {
+          i = row + x;
+          var l = a[x === 0 ? i : i - 1];
+          var m = a[i];
+          var r = a[x === w - 1 ? i : i + 1];
+          var mn = l < m ? (l < r ? l : r) : (m < r ? m : r);
+          var mx = l > m ? (l > r ? l : r) : (m > r ? m : r);
+          dx2[i] = l + m + r - mn - mx;
+        }
+      }
+      for (y = 0; y < h; y++) {
+        var up = (y === 0 ? y : y - 1) * w;
+        var cur = y * w;
+        var dn = (y === h - 1 ? y : y + 1) * w;
+        for (x = 0; x < w; x++) {
+          var v0 = dx2[up + x];
+          var v1 = dx2[cur + x];
+          var v2 = dx2[dn + x];
+          var mn2 = v0 < v1 ? (v0 < v2 ? v0 : v2) : (v1 < v2 ? v1 : v2);
+          var mx2 = v0 > v1 ? (v0 > v2 ? v0 : v2) : (v1 > v2 ? v1 : v2);
+          o[cur + x] = v0 + v1 + v2 - mn2 - mx2;
+        }
+      }
+    }
+    // A small box blur after the median removes the model's *texture* noise
+    // (median alone only removes isolated speckle). Radius is 0.4 % of the short
+    // side, so real ridges survive while the speckle that 材质感 100 amplifies goes.
+    var br = Math.max(1, Math.round(0.004 * Math.min(w, h)));
+    function boxPass(src, dst) {
+      var tmp = new Float32Array(n);
+      var row;
+      var xx;
+      var yy;
+      var acc;
+      var outXp;
+      var inXp;
+      for (row = 0; row < h; row++) {
+        acc = 0;
+        for (xx = -br; xx <= br; xx++) acc += src[row * w + (xx < 0 ? 0 : xx >= w ? w - 1 : xx)];
+        for (xx = 0; xx < w; xx++) {
+          tmp[row * w + xx] = acc / (2 * br + 1);
+          outXp = xx - br;
+          inXp = xx + br + 1;
+          acc -= src[row * w + (outXp < 0 ? 0 : outXp >= w ? w - 1 : outXp)];
+          acc += src[row * w + (inXp < 0 ? 0 : inXp >= w ? w - 1 : inXp)];
+        }
+      }
+      for (xx = 0; xx < w; xx++) {
+        acc = 0;
+        for (yy = -br; yy <= br; yy++) acc += tmp[(yy < 0 ? 0 : yy >= h ? h - 1 : yy) * w + xx];
+        for (yy = 0; yy < h; yy++) {
+          dst[yy * w + xx] = acc / (2 * br + 1);
+          var oY = yy - br;
+          var iY = yy + br + 1;
+          acc -= tmp[(oY < 0 ? 0 : oY >= h ? h - 1 : oY) * w + xx];
+          acc += tmp[(iY < 0 ? 0 : iY >= h ? h - 1 : iY) * w + xx];
+        }
+      }
+    }
+    var blX = new Float32Array(n);
+    var blY = new Float32Array(n);
+    boxPass(outX, blX);
+    boxPass(outY, blY);
+    return { sx: blX, sy: blY, w: w, h: h, flat: field.flat, fromNormals: field.fromNormals };
+  }
+
   function shaftTrapezoid(opts) {
     var o = opts || {};
     var coneA = clamp(numOr(o.coneDeg, 60), 5, 150);
@@ -3490,6 +3578,7 @@
     castShadowField: castShadowField,
     beamField: beamField,
     shaftField: shaftField,
+    denoiseNormals: denoiseNormals,
     shaftTrapezoid: shaftTrapezoid,
     maskBounds: maskBounds,
     featherMask: featherMask,
