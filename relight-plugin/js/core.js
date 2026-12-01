@@ -791,8 +791,19 @@
       var ny = rgb[q + 1] / 127.5 - 1;
       var nz = rgb[q + 2] / 127.5 - 1;
       if (!(nz > 0.02)) nz = 0.02;
-      sx[i] = nx / nz;
-      sy[i] = ny / nz;
+      var gx = nx / nz;
+      var gy = ny / nz;
+      // AI normal maps put razor edges along silhouettes (slope > 10). Those
+      // become hard bands of shading, so soft-limit the slope to ~72° of tilt.
+      var gm = Math.sqrt(gx * gx + gy * gy);
+      var GMAX = 3.0;
+      if (gm > GMAX) {
+        var f2 = GMAX * Math.tanh(gm / GMAX) / gm;
+        gx *= f2;
+        gy *= f2;
+      }
+      sx[i] = gx;
+      sy[i] = gy;
       if (nz > 0.98 && Math.abs(nx) < 0.02 && Math.abs(ny) < 0.02) flat++;
     }
     return { sx: sx, sy: sy, w: w, h: h, flat: flat > n * 0.95, fromNormals: true };
