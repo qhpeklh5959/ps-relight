@@ -1357,6 +1357,11 @@ async function computeNormalsWithComfy() {
     setStatus("请先打开一个文档", "err");
     return;
   }
+  if (S.comfyRunning) {
+    setStatus("法线正在计算中，等这一轮结束（ComfyUI 里那串 relight_normals 就是它）", "err");
+    return;
+  }
+  S.comfyRunning = true;
   var sourceId = d.id;
   var sourceName = d.name;
   S.suppressWatch = true;
@@ -1385,6 +1390,28 @@ async function computeNormalsWithComfy() {
       rgb[i * 3] = shot.data[i * shot.comps];
       rgb[i * 3 + 1] = shot.data[i * shot.comps + 1];
       rgb[i * 3 + 2] = shot.data[i * shot.comps + 2];
+    }
+    // sanity: a blank / uniform export produces a flat purple normal map and a
+    // dozen useless queue entries — catch it here instead
+    var mn = 255;
+    var mx = 0;
+    var sum = 0;
+    var sum2 = 0;
+    var cnt = shot.w * shot.h;
+    for (var qi = 0; qi < cnt; qi++) {
+      var v = (rgb[qi * 3] * 299 + rgb[qi * 3 + 1] * 587 + rgb[qi * 3 + 2] * 114) / 1000;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+      sum += v;
+      sum2 += v * v;
+    }
+    var mean = sum / cnt;
+    var sd = Math.sqrt(Math.max(0, sum2 / cnt - mean * mean));
+    if (sd < 6) {
+      S.comfyRunning = false;
+      setStatus("导出的图几乎是纯色（均值 " + Math.round(mean) + "，标准差 " + sd.toFixed(1) +
+        "）；请确认图层没被隐藏、文档里有画面后再算法线", "err");
+      return;
     }
     var png = PNG.encode(shot.w, shot.h, rgb, false);
 
@@ -1558,6 +1585,7 @@ async function computeNormalsWithComfy() {
   } finally {
     // hand control back to the picture, whatever happened above
     S.busy = false;
+    S.comfyRunning = false;
     S.suppressWatch = false;
     try {
       var back = app.documents.find(function (x) {
@@ -3037,7 +3065,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.22.0";
+var BUILD = "3.22.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
