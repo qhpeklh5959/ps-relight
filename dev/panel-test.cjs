@@ -386,10 +386,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
       document.dispatch("pointerup", { clientX: 160, clientY: 10 });
       ok("dragging the depth slider changes the depth value", Number(context.S.params.headZ) !== 0,
         "headZ=" + context.S.params.headZ);
-      const txt = registry.get("aim-read-el").textContent;
-      ok("the ball depth readout follows the slider", !/景深 0%/.test(txt), txt);
+      // 球已删除，读数不再是 DOM；只验证参数通了
       context.S.params.headZ = 0;
-      context.paintAimSphere();
     }
   }
 
@@ -444,17 +442,6 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   {
     const S4 = context.S;
     if (!S4) throw new Error("no S");
-    const before = registry.get("aim-read-el");
-    ok("the depth readout element exists", !!before, before ? "ok" : "missing");
-    S4.params.headZ = 60;
-    context.paintAimSphere();
-    const txt = registry.get("aim-read-el").textContent;
-    ok("the depth readout follows the slider", /60/.test(txt) && /前/.test(txt), txt);
-    S4.params.headZ = -40;
-    context.paintAimSphere();
-    ok("the depth readout shows 后 for negative depth", /40/.test(registry.get("aim-read-el").textContent) && /后/.test(registry.get("aim-read-el").textContent), registry.get("aim-read-el").textContent);
-    S4.params.headZ = 0;
-    context.paintAimSphere();
   }
 
   console.log("\n[canvas preview layer]");
@@ -524,9 +511,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     context.S.params.az = 45;
     wrap.dispatch("pointerdown", { clientX: 230, clientY: 260 });
     document.dispatch("pointerup", { clientX: 230, clientY: 260 });
-    // (2.97) 点画面不再放灯：位置只在「光照方向球」上拖
-    ok("clicking the picture leaves the lamp alone",
-      Math.abs(context.S.lightX - 0.5) < 1e-6, "x=" + context.S.lightX.toFixed(2));
+    // 球删除后，点画面重新成为"放灯"的入口
+    ok("clicking the picture places the lamp",
+      Math.abs(context.S.lightX - 0.5) > 1e-3, "x=" + context.S.lightX.toFixed(2));
     ok("clicking elsewhere leaves the aim alone", context.S.params.az === 45, "az=" + context.S.params.az);
 
     // (ring drag tests removed in 2.94: the aim ring is gone; direction is set
@@ -612,8 +599,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   context.S.params.az = 90;
   context.paintLightPin();
   const coneB = registry.get("beam-shape").getAttribute("points");
-  // (2.98) 黄色扇形已从画面移除：扇形只由两个滑杆控制，画面上只剩灯点
-  ok("the yellow fan is no longer drawn on the picture", coneA === "", "points=" + JSON.stringify(coneA));
+  // 球删除后，扇形重新画在画面上（表示张角与朝向）
+  ok("the beam is drawn on the picture", !!coneA && coneA.split(" ").length === 4, "points=" + String(coneA).slice(0, 40));
   // (2.98) 画面上的扇形已移除，扇形的开合只由滑杆与渲染结果体现（见上一条）
 
   // 方位 = 光从哪来；灯头朝向必须相反（这一条以前是反的）

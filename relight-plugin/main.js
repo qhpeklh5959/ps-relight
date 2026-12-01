@@ -422,7 +422,6 @@ function paintAllSliders() {
   for (var k in ctl) {
     if (Object.prototype.hasOwnProperty.call(ctl, k)) paintSlider(ctl[k]);
   }
-  paintAimSphere();
 }
 
 function attachSlider(c) {
@@ -657,200 +656,6 @@ function aimRingGeom(ir, wr) {
   return { cxN: cx, cyN: cy, r: r };
 }
 
-/** The 3D direction ball: the sun sits on the sphere at (转角, 俯仰). */
-function paintAimSphere() {
-  var svg = dom.aimSphere || (dom.aimSphere = document.getElementById("aim-sphere"));
-  if (!svg) return;
-  var sun = dom.aimSun || (dom.aimSun = document.getElementById("aim-sun"));
-  var R = 58;
-  // THE BALL IS THE SUBJECT. The lamp lives *outside* it: its angle around the
-  // ball is the lamp's position in the frame, and its distance from the ball is
-  // the depth slider (+ = in front, − = behind).
-  var lx = typeof S.lightX === "number" ? S.lightX : 0.5;
-  var ly = typeof S.lightY === "number" ? S.lightY : 0.2;
-  var depth = typeof S.params.headZ === "number" ? S.params.headZ : 0;
-  var ang = Math.atan2(ly - 0.55, lx - 0.5);
-  // absolute mapping: the same formula the drag uses, inverted. The dot therefore
-  // sits exactly where the pointer is — inside the ball = the lamp is behind the
-  // subject, outside = in front (the old version pinned it to a ring).
-  var dn;
-  if (typeof S.aimNx === "number" && typeof S.aimNy === "number" &&
-      Math.abs(Math.atan2(S.aimNy, S.aimNx) - ang) < 0.02) {
-    dn = Math.sqrt(S.aimNx * S.aimNx + S.aimNy * S.aimNy);
-  } else {
-    dn = 1.15 - (depth / 100) * 0.95;
-  }
-  if (dn < 0.15) dn = 0.15;
-  var x = Math.cos(ang) * dn * R;
-  var y = Math.sin(ang) * dn * R;
-  if (sun) {
-    sun.setAttribute("cx", x.toFixed(1));
-    sun.setAttribute("cy", y.toFixed(1));
-    sun.setAttribute("fill", depth < 0 ? "#8fb6ff" : "#ffcf6a");
-  }
-  var plane = document.getElementById("aim-plane");
-  if (plane) {
-    plane.setAttribute("cx", x.toFixed(1));
-    plane.setAttribute("cy", y.toFixed(1));
-    var mag = Math.min(1, Math.abs(depth) / 100);
-    var sc = 1 + (depth > 0 ? 0.2 : -0.25) * mag;
-    plane.setAttribute("rx", (13 * sc).toFixed(1));
-    plane.setAttribute("ry", (4.8 * sc).toFixed(1));
-    plane.setAttribute("stroke", depth < 0 ? "#6aa8ff" : "#ffcf6a");
-    plane.setAttribute("stroke-dasharray", depth < 0 ? "4 3" : "none");
-    plane.setAttribute("opacity", depth === 0 ? "0.5" : "0.95");
-  }
-  // beam cone from the lamp towards the ball, opening with 张角
-  var cone = document.getElementById("aim-cone");
-  var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
-  if (cone) {
-    var half = (cd * Math.PI) / 360 * 1.4;
-    var p1x = Math.cos(ang - half) * R * 1.1;
-    var p1y = Math.sin(ang - half) * R * 1.1;
-    var p2x = Math.cos(ang + half) * R * 1.1;
-    var p2y = Math.sin(ang + half) * R * 1.1;
-    cone.setAttribute("points",
-      x.toFixed(1) + "," + y.toFixed(1) + " " + p2x.toFixed(1) + "," + p2y.toFixed(1) +
-      " " + p1x.toFixed(1) + "," + p1y.toFixed(1));
-    cone.setAttribute("opacity", (0.10 + 0.10 * (1 - cd / 120)).toFixed(3));
-  }
-  // shading inside the ball follows the lamp's direction and depth
-  var dxn = Math.cos(ang);
-  var dyn = Math.sin(ang);
-  var front = Math.max(-1, Math.min(1, depth / 100));
-  var tight = 0.55 + 0.45 * (1 - cd / 120);
-  var SHADE_LAYERS = 15;
-  var SHADOW = [27, 32, 39];
-  var LITC = [255, 226, 168];
-  for (var si = 0; si < SHADE_LAYERS; si++) {
-    var node = document.getElementById("aim-shade-" + si);
-    if (!node) continue;
-    var t = si / (SHADE_LAYERS - 1);
-    var litAmt;
-    if (front >= 0) {
-      litAmt = Math.pow(t, 1.4) * (0.55 + 0.45 * front) * (0.6 + 0.4 * (1 - cd / 120));
-    } else {
-      var rim = Math.max(0, (0.48 - t) / 0.48);
-      litAmt = Math.pow(rim, 1.6) * (-front);
-    }
-    var rr = R * (0.19 + 0.81 * (1 - t * (0.55 + 0.35 * tight)));
-    var off = R * 0.5 * t * 1.15;
-    node.setAttribute("r", rr.toFixed(1));
-    node.setAttribute("cx", (dxn * off).toFixed(1));
-    node.setAttribute("cy", (dyn * off).toFixed(1));
-    node.setAttribute("fill", "rgb(" +
-      Math.round(SHADOW[0] + (LITC[0] - SHADOW[0]) * litAmt) + "," +
-      Math.round(SHADOW[1] + (LITC[1] - SHADOW[1]) * litAmt) + "," +
-      Math.round(SHADOW[2] + (LITC[2] - SHADOW[2]) * litAmt) + ")");
-  }
-  var shadow = document.getElementById("aim-shadow");
-  if (shadow) {
-    shadow.setAttribute("cx", (-dxn * 16).toFixed(1));
-    shadow.setAttribute("cy", (52 + Math.abs(dyn) * 4).toFixed(1));
-    shadow.setAttribute("opacity", (0.42 - 0.18 * Math.min(1, Math.abs(depth) / 100)).toFixed(2));
-  }
-  var readAz = document.getElementById("aim-read-az");
-  var readEl = document.getElementById("aim-read-el");
-  if (readAz) {
-    readAz.textContent = "位置 " + Math.round(lx * 100) + "% / " + Math.round(ly * 100) + "%";
-  }
-  if (readEl) {
-    readEl.textContent = "景深 " + (depth > 0 ? "前 " : depth < 0 ? "后 " : "") + Math.abs(Math.round(depth)) + "%";
-  }
-}
-
-/** Drag the sun on the ball: pointer position on the disc = a point on a sphere. */
-function attachAimSphere() {
-  var svg = dom.aimSphere || (dom.aimSphere = el("aim-sphere"));
-  if (!svg) return;
-  var active = false;
-  function apply(e) {
-    var r = svg.getBoundingClientRect();
-    if (!r || !r.width) return;
-    var cx = r.left + r.width / 2;
-    var cy = r.top + r.height / 2;
-    var rad = Math.min(r.width, r.height) / 2;
-    var nx = (pointerX(e) - cx) / rad;
-    var ny = (pointerY(e) - cy) / rad;
-    var d = Math.sqrt(nx * nx + ny * ny);
-    if (d > 1) { nx /= d; ny /= d; d = 1; }
-    // orthographic sphere: distance from the centre = sin(90°-elevation)
-    var z = Math.sqrt(Math.max(0, 1 - d * d));
-    var az = Math.round(((Math.atan2(nx, -ny) * 180) / Math.PI + 180 + 360) % 360);
-    var el = Math.max(1, Math.min(89, Math.round((Math.asin(z) * 180) / Math.PI)));
-    if (az === S.params.az && el === S.params.el) return;
-    S.params.az = az;
-    S.params.el = el;
-    paintSlider(ctl.az);
-    paintSlider(ctl.el);
-    paintAimSphere();
-    paintDirPad();
-    onParamChange("az", false);
-  }
-  function move(e) { if (active) apply(e); }
-  function up() {
-    if (!active) return;
-    active = false;
-    document.removeEventListener("pointermove", move);
-    document.removeEventListener("pointerup", up);
-    document.removeEventListener("pointercancel", up);
-    onParamChange("az", true);
-  }
-  // B+B2: the ball edits the lamp's POSITION (x/y). Depth stays on its slider.
-  function apply2(e) {
-    var r = svg.getBoundingClientRect();
-    if (!r || !r.width) return;
-    var cx = r.left + r.width / 2;
-    var cy = r.top + r.height / 2;
-    var rad = Math.min(r.width, r.height) / 2;
-    var nx = (pointerX(e) - cx) / rad;
-    var ny = (pointerY(e) - cy) / rad;
-    // the disc maps to the frame; ±0.96 of the radius = the frame edge, so the
-    // lamp can also be dragged just outside the picture
-    // 球 = 主体；灯在球外：拖动只改"灯相对主体的方位"，距离固定为 0.55 个画幅
-    // 绕圈 = 灯相对主体的方位；离球心的远近 = 景深（球缘=同层，越远越靠前，
-    // 落到球上/球内 = 在主体后面）
-    // 球只管**方位**：景深归「景深 前/后」滑杆，拖球不会改它
-    var dn = Math.sqrt(nx * nx + ny * ny);
-    var ang = dn < 0.06 ? Math.atan2(S.lightY - 0.55, S.lightX - 0.5) : Math.atan2(ny, nx);
-    // 记住指针落点，供绘制用（绝对位置），但只有角度有语义
-    S.aimNx = Math.cos(ang) * Math.min(1.6, Math.max(0.25, dn));
-    S.aimNy = Math.sin(ang) * Math.min(1.6, Math.max(0.25, dn));
-    var dist = 0.55;
-    var lx = 0.5 + Math.cos(ang) * dist;
-    var ly = 0.55 + Math.sin(ang) * dist;
-    if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
-    S.lightX = lx;
-    S.lightY = ly;
-    if (typeof S.lightX0 !== "number") {
-      S.lightX0 = lx;
-      S.lightY0 = ly;
-    }
-    paintAimSphere();
-    paintLightPin();
-    scheduleSaveState();
-    onParamChange("lightX", false);
-  }
-  function move2(e) { if (active) apply2(e); }
-  function up2() {
-    if (!active) return;
-    active = false;
-    document.removeEventListener("pointermove", move2);
-    document.removeEventListener("pointerup", up2);
-    document.removeEventListener("pointercancel", up2);
-    onParamChange("lightX", true);
-  }
-  svg.addEventListener("pointerdown", function (e) {
-    if (active) return;
-    active = true;
-    document.addEventListener("pointermove", move2);
-    document.addEventListener("pointerup", up2);
-    document.addEventListener("pointercancel", up2);
-    apply2(e);
-    if (e.preventDefault) e.preventDefault();
-  });
-}
-
 function paintAimRing(ir, wr) {
   if (!dom.aimRing) dom.aimRing = el("aim-ring");
   if (!dom.aimDot) dom.aimDot = el("aim-dot");
@@ -879,17 +684,11 @@ function paintBeam(x, y, ir, wr) {
   if (!dom.beamShape) dom.beamShape = el("beam-shape");
   var shape = dom.beamShape;
   if (!shape) return;
-  // (2.98) the yellow fan is gone: the picture stays clean, the fan's controls
-  // are the two sliders
-  shape.setAttribute("points", "");
-  return;
-
-  // The guide is the *same trapezoid* the shafts are drawn in — narrow at the
-  // lamp, widening with 光束张角 — so it can never point somewhere else.
-  // 点的灯 + 主体中心决定扇形方向（没有"朝向"滑杆了）
-  var lampX = typeof S.lightX === "number" ? S.lightX : 0.5;
-  var lampY = typeof S.lightY === "number" ? S.lightY : 0.2;
-  var axis = Math.atan2(0.55 - lampY, 0.5 - lampX);
+  // The beam is drawn along the lamp HEAD's aim with the current 张角, so the
+  // picture itself shows position + direction + spread (the sphere is gone).
+  var aAz = (Number(S.params.az) * Math.PI) / 180;
+  var aEl = (Number(S.params.el) * Math.PI) / 180;
+  var axis = Math.atan2(-Math.cos(aAz) * Math.cos(aEl), Math.sin(aAz) * Math.cos(aEl));
   var coneA = clamp(S.params.beamCone, 5, 150);
   var geo = RL.shaftTrapezoid({
     axis: axis,
@@ -2483,7 +2282,6 @@ function schedulePreview(delay) {
 }
 
 function onParamChange(key, commit) {
-  if (key === "az" || key === "el" || key === "headZ") paintAimSphere();
   if (key === "headZ") {
     var hz = Number(S.params.headZ) || 0;
     setStatus("景深 " + (hz > 0 ? "前 +" : hz < 0 ? "后 " : "") + Math.abs(Math.round(hz)) +
@@ -3123,7 +2921,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.34.0";
+var BUILD = "3.35.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -4327,8 +4125,6 @@ function setupUi() {
   dom.preview = el("preview");
   dom.previewEmpty = el("preview-empty");
   dom.previewWrap = el("preview-wrap");
-  dom.aimSphere = el("aim-sphere");
-  dom.aimSun = el("aim-sun");
   dom.preview.addEventListener("load", function () {
     paintLightPin();
   });
@@ -4536,8 +4332,6 @@ function setupUi() {
   paintAllSliders();
   paintSphere();
   attachSphere();
-  attachAimSphere();
-  paintAimSphere();
 
   dom.preview.style.display = "none";
   dom.previewTag.style.display = "none";
@@ -4693,9 +4487,8 @@ function setupUi() {
    *
    * Clicking anywhere else still drops the lamp there (position ≠ direction).
    */
-  // (2.97) 点画面放灯已取消：灯的位置只在「光照方向球」上拖。
-  var previewPlacesLamp = false;
-  if (previewPlacesLamp) (dom.previewWrap || dom.preview).addEventListener("pointerdown", function (e) {
+  // 点画面 = 放灯（球已删除，位置回到画面上直接点）
+  (dom.previewWrap || dom.preview).addEventListener("pointerdown", function (e) {
     if (!S.src) return;
     var px0 = pointerX(e);
     var py0 = pointerY(e);

@@ -36,7 +36,7 @@
               <circle id="aim-dot" class="aim-dot" cx="0" cy="0" r="9" />
             </svg>
             <div class="light-pin" id="light-pin"></div>
-            <div class="stage-hint">拖球调方位 · 前后景深用「景深 前/后」</div>
+            <div class="stage-hint">点画面放灯 · 朝向与景深用滑杆</div>
             <div class="preview-tag" id="preview-tag">对比原图</div>
           </div>
         </div>
@@ -46,42 +46,11 @@
         <div class="card light-card">
           <div class="card-head">
             <span class="sec-title">光照方向</span>
-            <span class="sec-hint">球只管方位 · 景深用滑杆</span>
+            <span class="sec-hint">点画面放灯 · 张角/朝向用滑杆</span>
           </div>
           <div class="lightbox">
             <div class="dial-note" id="ro-src">原光方向 —</div>
-            <div class="sphere-row">
-              <svg id="aim-sphere" viewBox="-92 -92 184 184" width="132" height="132" aria-label="光照方向球">
-                <ellipse id="aim-shadow" cx="6" cy="56" rx="34" ry="9" fill="#000" opacity="0.35" />
-                <circle r="58" fill="#12161c" stroke="#4a525f" stroke-width="1" />
-                <!-- UXP does not resolve url(#gradient) fills, so the shading is
-                     built from solid concentric circles instead -->
-                <circle id="aim-shade-0" r="58" fill="#1b2027" />
-                <circle id="aim-shade-1" r="55" fill="#20262e" />
-                <circle id="aim-shade-2" r="52" fill="#242a33" />
-                <circle id="aim-shade-3" r="48" fill="#292f38" />
-                <circle id="aim-shade-4" r="45" fill="#2e353f" />
-                <circle id="aim-shade-5" r="41" fill="#343b46" />
-                <circle id="aim-shade-6" r="38" fill="#3b434e" />
-                <circle id="aim-shade-7" r="34" fill="#434b57" />
-                <circle id="aim-shade-8" r="31" fill="#4b545f" />
-                <circle id="aim-shade-9" r="27" fill="#545d69" />
-                <circle id="aim-shade-10" r="24" fill="#5e6874" />
-                <circle id="aim-shade-11" r="20" fill="#6a7480" />
-                <circle id="aim-shade-12" r="17" fill="#78828d" />
-                <circle id="aim-shade-13" r="14" fill="#87919a" />
-                <circle id="aim-shade-14" r="11" fill="#9aa3ac" />
-                <ellipse rx="58" ry="20" fill="none" stroke="#4d5663" stroke-width="0.8" stroke-dasharray="3 4" />
-                <ellipse rx="20" ry="58" fill="none" stroke="#3f4753" stroke-width="0.8" stroke-dasharray="3 4" />
-                <polygon id="aim-cone" points="0,0 0,0 0,0" fill="#ffcf6a" opacity="0.14" />
-                <ellipse id="aim-plane" cx="0" cy="0" rx="15" ry="5.5" fill="none" stroke="#ffcf6a" stroke-width="1" opacity="0.9" />
-                <circle id="aim-sun" r="8" fill="#ffcf6a" stroke="#8a6a1f" stroke-width="1" />
-              </svg>
-              <div class="sphere-read">
-                <span id="aim-read-az">0°</span>
-                <span id="aim-read-el">0°</span>
-              </div>
-            </div>
+            
           <div class="toolrow">
             <button id="btn-depth" class="btn small" disabled>用所选图层作为深度图</button>
             <button id="btn-depth-clear" class="btn small ghost auto">×</button>
