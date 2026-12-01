@@ -123,4 +123,5 @@ node dev/make-preview.cjs   # 生成 dev/preview.html，可在浏览器里看面
 - **2.45.0** 版本号与 manifest 强一致（此前版本号长期未更新）
 
 完整的逐版记录在 [docs/history.md](docs/history.md)；
-规划中的功能（按景深把前景投影投到后景上等）在 [docs/roadmap.md](docs/roadmap.md)。
+规划中的功能（按景深把前景投影投到后景上等）在 [docs/roadmap.md](docs/roadmap.md)；
+**我犯过的 44 个错误及根因**在 [docs/mistakes.md](docs/mistakes.md)。
