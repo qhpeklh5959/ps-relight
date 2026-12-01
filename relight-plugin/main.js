@@ -1568,6 +1568,41 @@ function toggleSubjectNormals() {
   );
 }
 
+/**
+ * Place a normal field inside the document frame according to the layer bounds.
+ * Without this, a normal map that is not exactly canvas-sized (or not at 0,0)
+ * shades a region that does not correspond to the photo.
+ */
+function padFieldToFrame(field, bounds, docSz) {
+  var outW = field.w;
+  var outH = field.h;
+  // keep the field's resolution; compute where its content sits in frame space
+  var sx = new Float32Array(outW * outH);
+  var sy = new Float32Array(outW * outH);
+  var fw = Math.max(1, bounds.width);
+  var fh = Math.max(1, bounds.height);
+  for (var y = 0; y < outH; y++) {
+    var ly = (y / outH) * docSz.h;
+    var fy = (ly - bounds.top) / fh;
+    for (var x = 0; x < outW; x++) {
+      var lx = (x / outW) * docSz.w;
+      var fx = (lx - bounds.left) / fw;
+      var i = y * outW + x;
+      if (fx < 0 || fx > 1 || fy < 0 || fy > 1) {
+        sx[i] = 0;
+        sy[i] = 0;
+        continue;
+      }
+      var gx2 = Math.min(field.w - 1, Math.max(0, Math.round(fx * (field.w - 1))));
+      var gy2 = Math.min(field.h - 1, Math.max(0, Math.round(fy * (field.h - 1))));
+      var j = gy2 * field.w + gx2;
+      sx[i] = field.sx[j];
+      sy[i] = field.sy[j];
+    }
+  }
+  return { sx: sx, sy: sy, w: outW, h: outH, flat: false, fromNormals: true };
+}
+
 function applySubjectNormals() {
   if (!S.normals) return;
   if (!S.normalsRaw) {
@@ -1784,6 +1819,24 @@ async function loadDepthFromLayer(targetLayer) {
     if (RL.looksLikeNormals(depthBytes, idata.width, idata.height, comps)) {
       // a real normal map: no derivative estimation, no polarity guessing
       var nf = RL.fieldFromNormals(depthBytes, idata.width, idata.height, comps);
+      // A normal layer that sits at an offset (or covers only part of the canvas)
+      // makes the shading land somewhere else than the photo — the "the mouth in
+      // the light patch is not the mouth in the mask" artifact. Record its bounds
+      // and pad the field so its content lines up with the document.
+      try {
+        var lb = layer.bounds;
+        var docSz2 = docSize(d);
+        previewLog("normal layer bounds " + JSON.stringify(lb) + " layer " +
+          idata.width + "x" + idata.height + " doc " + docSz2.w + "x" + docSz2.h);
+        if (lb && (Math.abs(lb.left) > 1 || Math.abs(lb.top) > 1 ||
+            Math.abs(lb.width - docSz2.w) > 1 || Math.abs(lb.height - docSz2.h) > 1)) {
+          nf = padFieldToFrame(nf, lb, docSz2);
+          setStatus("法线图层不在画布左上角（" + lb.left + "," + lb.top + " " +
+            lb.width + "×" + lb.height + "），已按实际位置对齐", "");
+        }
+      } catch (eBounds) {
+        previewLog("bounds read failed: " + errText(eBounds));
+      }
       if (S.flipNormalY) {
         for (var fi = 0; fi < nf.sy.length; fi++) nf.sy[fi] = -nf.sy[fi];
       }
@@ -2976,7 +3029,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.45.0";
+var BUILD = "3.46.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
