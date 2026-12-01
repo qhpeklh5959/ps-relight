@@ -4,13 +4,6 @@
 demo/*
 # 只有不含人物的界面/合成图入库
 !demo/panel.png
-!demo/panel_canvas_button.png
-!demo/panel_light_card.png
-!demo/dial_preview.png
-!demo/shafts_wrapped.png
-!demo/effect_now.png
-!demo/tyndall_beams.png
-!demo/tyndall_cloud.png
 !demo/before_after.png
 !demo/photo.png
 .work/

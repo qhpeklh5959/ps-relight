@@ -13,12 +13,8 @@ Photoshop UXP 插件
 
 - 插件 id：`com.dsh.relight`（面板名「Relight 重新打光」）
 - 运行环境：Photoshop 2027 (28.x) / UXP，8 位 RGB 文档
-- 当前版本：**3.49.0**
+- 当前版本：**3.53.0**
 
-
-![效果](demo/effect_now.png)
-
-原图（左）与重打光（右）：同一张照片、同一个主体蒙版，只改光照。
 
 ## 安装
 
