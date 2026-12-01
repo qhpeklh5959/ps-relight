@@ -1880,6 +1880,19 @@
           // Soft light cannot lift near-black: black hair stays black no matter
           // how strong the light is. Add a small additive term on the *lit* side
           // so dark surfaces still catch light.
+          // Soft light alone tops out: at 300 %+ the picture barely got brighter.
+          // Above 150 % blend towards a screen pass, so 强度 has real headroom.
+          if (intenA > 1.5) {
+            var litAmt2 = (bb - 0.5) * 2;
+            if (litAmt2 > 0) {
+              if (litAmt2 > 1) litAmt2 = 1;
+              var kScreen = Math.min(0.85, (intenA - 1.5) / 2.0) * opEff;
+              if (kScreen > 0.001) {
+                var screenV = 1 - (1 - val) * (1 - litAmt2);
+                val = val + (screenV - val) * kScreen;
+              }
+            }
+          }
           if (intenA > 1.02 && bb > 0.5 && srcV < 0.25) {
             var addDark = (Math.pow(intenA, 1.15) - 1) * 0.055 * litW2 * opEff * (0.25 - srcV) * 4;
             if (addDark > 0) val += Math.min(0.18, addDark);
