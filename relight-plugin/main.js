@@ -643,7 +643,7 @@ function paintAimSphere() {
   // absolute mapping: the same formula the drag uses, inverted. The dot therefore
   // sits exactly where the pointer is — inside the ball = the lamp is behind the
   // subject, outside = in front (the old version pinned it to a ring).
-  var dn = 1.15 + (depth / 100) * 0.70;
+  var dn = 1.15 - (depth / 100) * 0.95;
   if (dn < 0.15) dn = 0.15;
   var x = Math.cos(ang) * dn * R;
   var y = Math.sin(ang) * dn * R;
@@ -778,7 +778,8 @@ function attachAimSphere() {
     // at the exact centre the angle is undefined: keep the previous one so the
     // dot does not snap to +x
     var ang = dn < 0.06 ? Math.atan2(S.lightY - 0.55, S.lightX - 0.5) : Math.atan2(ny, nx);
-    var depth = (dn - 1.15) / 0.70;          // 1.15R = 同层, 1.85R = 最前
+    // 球心 = 光从相机方向来（正面光）；球缘 = 与主体同层；球外 = 主体背后
+    var depth = (1.15 - dn) / 0.95;
     depth = Math.max(-1, Math.min(1, depth)) * 100;
     var dist = Math.max(0.3, Math.min(0.95, 0.3 + dn * 0.45));
     var lx = 0.5 + Math.cos(ang) * dist;
@@ -3070,7 +3071,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.25.0";
+var BUILD = "3.26.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
