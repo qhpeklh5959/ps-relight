@@ -533,7 +533,7 @@
       subjectMask: p.subjectMask || null,
       maskFeather: clamp(numOr(p.maskFeather, 0.35), 0, 1),
       tyndall: clamp(numOr(p.tyndall, 0), 0, 1),
-      softFine: numOr(p.softFine, 1.0),
+      softFine: numOr(p.softFine, 0.7),
       softOpacity: clamp(numOr(p.softOpacity, 0.75), 0, 1),
       softGain: clamp(numOr(p.softGain, 0.6), 0.05, 3),
       beamCount: clamp(numOr(p.beamCount, 3), 1, 12),
@@ -1551,12 +1551,12 @@
       if (!(prep.softFine >= 0) || prep.softFine > 0) {
         var fineR = Math.max(1, Math.round(Math.min(w, h) * 0.0035));
         var fineLow = blur(b, w, h, fineR);
-        var fineAmt = numOr(prep.softFine, 1.0);
+        var fineAmt = numOr(prep.softFine, 0.7);
         if (fineAmt > 0) {
           for (var fi = 0; fi < n; fi++) {
             var d = b[fi] - fineLow[fi];
-            if (d > 0.08) d = 0.08;
-            else if (d < -0.08) d = -0.08;
+            if (d > 0.05) d = 0.05;
+            else if (d < -0.05) d = -0.05;
             var vf = b[fi] + d * fineAmt;
             b[fi] = vf < 0 ? 0 : vf > 1 ? 1 : vf;
           }
@@ -1642,6 +1642,9 @@
     // frame, which left mid-frequency colour patches from normal noise intact
     var smoothB = blur(bf, mw, mh, Math.max(2, Math.round(mw * 0.012)));
     var op = clamp(numOr(prep.softOpacity, 0.75), 0, 1);
+    // 强度高时整体权重也要上去，否则 325% 只是"更硬"而不是"更亮"
+    var opByInten = clamp((clamp(numOr(prep.intensity, 1), 0, 10) - 1) * 0.36, 0, 1);
+    if (opByInten > op) op = opByInten;
     // soft light alone caps at ±50% brightness, so a "full power" relight never
     // looked exposed. Above 100% the bright side also gets a real burn.
     var intenA = clamp(numOr(prep.intensity, 1), 0, 10);
