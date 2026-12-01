@@ -2060,9 +2060,10 @@
         // Deep shadows are where a single image says the least (they may be
         // dark *albedo* rather than unlit), so damp the effect there instead of
         // lifting black backgrounds.
-        var guard = s * 10;
-        if (guard < 0) guard = 0;
-        else if (guard > 1) guard = 1;
+        // A pure `s * 10` killed the effect on genuinely dark photos (their
+        // luminance is ~0.03, so 97 % of the ratio was damped away). Keep a
+        // floor so dark subjects still respond, without lifting pure black.
+        var guard = 0.4 + 0.6 * (s * 8 > 1 ? 1 : s * 8);
         ratio = 1 + (ratio - 1) * guard;
         ratio = softRatio(ratio, prep.ratioMin, prep.ratioMax, prep.ratioSoft);
         m[i] = ratio;
