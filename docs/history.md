@@ -7572,3 +7572,37 @@ ovX = ir.left - wr.left;  ovY = ir.top - wr.top;
 30 条压成禁令，分七类：交付纪律 / UXP 平台 / 渲染算法 / 状态缓存 / 坐标系 / 代码卫生 / 沟通。
 
 `docs/mistakes.md` 保留完整细节，并在末尾指回第十三节。
+
+---
+
+## 261. 3.54.1：按钮布局只改布局（两两分组，结构决定列数）
+
+### 只动了布局，别处没碰
+
+上一版用 `float + width:44%`，UXP 里每个按钮还是各占一行（百分比宽度在 UXP 不可靠）。
+这次不加新样式方案，**用结构保证两列**：
+
+```html
+<div class="toolgrid"><button>读蒙版</button><button>重接</button></div>
+<div class="toolgrid"><button>算法线</button><button>重载</button></div>
+```
+
+```css
+.toolgrid { display: flex; flex-direction: row; gap: 6px; }
+.toolgrid > .btn { flex: 1 1 0; min-width: 0; }   /* 等分，不用百分比 */
+```
+
+—— 和页脚「应用到新图层 / 另存预览」用的是**同一种已经验证可行的写法**
+（`.actions` + `.btn { flex: 1 1 auto }`），所以不会再现"一行一个"。
+
+「更多 ▾」移出 grid，独占一行；`#more-tools` 里也按两两分组（只算主体|Y 翻转、
+尺寸 2048|隐藏法线、自动融合|提示词、清理法线|空）。
+
+### 结果
+
+```
+[      一键打光      ]
+[ 读蒙版 ] [ 重接   ]
+[ 算法线 ] [ 重载   ]
+[      更多 ▾       ]
+```

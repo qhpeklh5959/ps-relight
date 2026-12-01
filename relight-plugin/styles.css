@@ -895,33 +895,27 @@ body {
 
 /* 两列网格：一行一个按钮太占地方，短标签 + title 悬停提示 */
 .toolgrid {
-  /* UXP 里 flex 百分比和 inline-block 都不稳（按钮会各占一整行），改用最古老
-     的 float：两列 44% + 4% 间隙 = 92%，和主按钮同宽 */
-  display: block;
-  overflow: hidden;
+  /* Same proven pattern as the footer's .actions: a plain flex row whose children
+     are `flex: 1 1 0` (equal share, NO percentage basis). Percentages in flex
+     basis are ignored by UXP, which is what stacked the buttons. */
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 6px 0 0;
 }
-.toolgrid .btn {
-  float: left;
-  width: 44%;
-  margin: 0 4% 6px 0;
-  box-sizing: border-box;
+.toolgrid > .btn {
+  flex: 1 1 0;
+  min-width: 0;
   font-size: 12px;
   white-space: normal;
   line-height: 1.15;
 }
-.toolgrid .btn.wide {
-  width: 92%;
-}
-.toolgrid::after {
-  content: "";
-  display: block;
-  clear: both;
-}
 .tools-card > .btn.wide {
   display: block;
-  width: 92%;
-  margin: 0 4% 6px 0;
+  width: 100%;
+  margin: 0 0 6px;
 }
+
 
 
