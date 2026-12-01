@@ -1,7 +1,7 @@
 {
   "id": "com.dsh.relight",
   "name": "Relight 重新打光",
-  "version": "3.27.0",
+  "version": "3.28.0",
   "main": "index.html",
   "manifestVersion": 6,
   "host": {

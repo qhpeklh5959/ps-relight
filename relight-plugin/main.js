@@ -62,6 +62,9 @@ var BIG_DOC_MP = 40;      // above this: low-res preview, live render only if it
 // The interactive previews stay at LIGHTMAP_MAX so dragging stays smooth.
 var APPLY_LIGHTMAP_MAX = 8192;     // 用户要求：法线本身 8192 时才用得上
 var APPLY_PIXEL_BUDGET = 30e6;    // 像素预算（8192² 会在 UXP 里吃掉 1.5GB）
+// the canvas preview is the interactive one: 1600 keeps it ~2.5x faster than the
+// old 4096 path with almost no visible difference at screen size
+var CANVAS_LIGHTMAP_MAX = 1600;
 var LIGHTMAP_MAX = 2400;  // shading map resolution for full-size renders (the
                           // normal map keeps its own, much higher, resolution)
 var NORMALS_MAX = 4096;   // normal/depth maps are read at this resolution, not the
@@ -2793,12 +2796,32 @@ async function saveState() {
 }
 
 var SAVE_TIMER = 0;
+/**
+ * fieldDownsample is pure and deterministic, and the canvas preview hits the same
+ * size over and over — cache the last two results so a drag does not re-downsample
+ * 4096×2731 normals on every frame.
+ */
+var DOWNSAMPLE_CACHE = [];
+function downsampleCached(field, size) {
+  if (!field) return field;
+  for (var i = 0; i < DOWNSAMPLE_CACHE.length; i++) {
+    var c = DOWNSAMPLE_CACHE[i];
+    if (c.field === field && c.size === size && c.out.w === size && c.out.h === Math.max(16, Math.round(size * field.h / field.w))) {
+      return c.out;
+    }
+  }
+  var out = RL.fieldDownsample(field, size);
+  DOWNSAMPLE_CACHE.unshift({ field: field, size: size, out: out });
+  if (DOWNSAMPLE_CACHE.length > 2) DOWNSAMPLE_CACHE.pop();
+  return out;
+}
+
 function scheduleSaveState() {
   if (SAVE_TIMER) clearTimeout(SAVE_TIMER);
   SAVE_TIMER = setTimeout(function () {
     SAVE_TIMER = 0;
     saveState();
-  }, 700);
+  }, 1200);
 }
 
 /** Restore the remembered state for this document. */
@@ -3073,7 +3096,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.27.0";
+var BUILD = "3.28.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3299,7 +3322,7 @@ function shadingAtMapSize(src, w, h, comps, lw, lh) {
  * Shared by "应用到新图层" and by the on-canvas preview, so what you see on the
  * canvas is produced by exactly the same code as what gets applied.
  */
-async function renderInto(d, layer, label, force) {
+async function renderInto(d, layer, label, force, cap) {
   // Read the *composite* rather than the stamped layer: the stamped layer
   // may be a copy of whatever was selected (a hidden depth or lighting
   // reference, an adjustment layer...), while the composite is always the
@@ -3342,9 +3365,9 @@ async function renderInto(d, layer, label, force) {
   }
   traceMark("apply:read-done");
 
-  // apply: use the normals' own resolution (up to 4096) so 4096-level detail is
-  // not thrown away by the preview cap
-  var applyCap = S.applyCapOverride || APPLY_LIGHTMAP_MAX;
+  // the caller decides the working resolution: apply wants detail (up to
+  // APPLY_LIGHTMAP_MAX), the canvas preview wants speed
+  var applyCap = S.applyCapOverride || cap || APPLY_LIGHTMAP_MAX;
   // keep the working set bounded: 8192×5461 measured 1.5 GB / 8.7 s in node, so
   // cap the pixel count and let the caller stay responsive
   var budgetScale = Math.sqrt(APPLY_PIXEL_BUDGET / Math.max(1, w * h));
@@ -3385,7 +3408,8 @@ async function renderInto(d, layer, label, force) {
     if (!sField) {
       sField = RL.fieldFromLuminance(shadingAtMapSize(src, w, h, comps, lw, lh), lw, lh, sPrep);
     }
-    out = RL.applySoftLight(src, w, h, comps, RL.buildSoftLightMap(RL.fieldDownsample(sField, lw), sPrep), sPrep);
+    out = RL.applySoftLight(src, w, h, comps,
+      RL.buildSoftLightMap(downsampleCached(sField, lw), sPrep), sPrep);
   }
 
   // ratio mode with a real normal map: use it. The canvas used to fall through
@@ -3628,6 +3652,17 @@ async function removePreviewLayer(d) {
 /** Refresh the on-canvas result (throttled, so dragging does not queue work). */
 function scheduleCanvasPreview(delay) {
   if (!S.canvasPreview) return;
+  // Manual mode: dragging a slider no longer kicks off a multi-second canvas
+  // render. We only mark the canvas stale and light up the button.
+  if (!S.canvasAuto) {
+    if (S.canvasStale) return;
+    S.canvasStale = true;
+    if (dom.btnCanvas) {
+      dom.btnCanvas.textContent = "画布预览 · 有改动";
+      dom.btnCanvas.className = "btn small on";
+    }
+    return;
+  }
   if (S.canvasTimer) clearTimeout(S.canvasTimer);
   S.canvasTimer = setTimeout(function () {
     S.canvasTimer = 0;
@@ -3649,7 +3684,7 @@ async function updateCanvasPreview() {
         var layer = await ensurePreviewLayer(d);
         if (!layer) throw new Error("预览图层未建立");
         try {
-          await renderInto(d, layer, "Relight 预览", freshLayer);
+          await renderInto(d, layer, "Relight 预览", freshLayer, CANVAS_LIGHTMAP_MAX);
         } catch (eRender) {
           // never leave an empty 「Relight 预览」 layer behind — and *always*
           // delete it, not only when it was created this call: a stale empty
@@ -3994,6 +4029,16 @@ async function autoFuse() {
 }
 
 async function toggleCanvasPreview() {
+  // clicking while preview already exists = "re-render it now"
+  if (S.canvasPreview && !S.busy) {
+    S.canvasStale = false;
+    if (dom.btnCanvas) {
+      dom.btnCanvas.textContent = "画布预览";
+      dom.btnCanvas.className = "btn small on";
+    }
+    await updateCanvasPreview();
+    return;
+  }
   S.canvasPreview = !S.canvasPreview;
   if (!S.canvasPreview) {
     var d = activeDoc();
@@ -4011,6 +4056,11 @@ async function toggleCanvasPreview() {
     }
     setStatus("画布预览已关闭", "");
     return;
+  }
+  S.canvasStale = false;
+  if (dom.btnCanvas) {
+    dom.btnCanvas.textContent = "画布预览";
+    dom.btnCanvas.className = "btn small on";
   }
   await updateCanvasPreview();
 }
