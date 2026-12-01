@@ -102,33 +102,25 @@
             <span class="sec-title">图层工具</span>
             <span class="sec-hint">上层模型图 + 下层原图</span>
           </div>
-          <div class="toolrow">
-            <button id="btn-oneclick" class="btn small strong wide" disabled>一键人物打光</button>
-          </div>
-          <div class="toolrow">
-            <button id="btn-usesel" class="btn small" disabled>读蒙版</button>
-            <button id="btn-adopt" class="btn small" disabled>重接法线/蒙版</button>
-            <button id="btn-comfy" class="btn small strong" disabled>算新法线</button>
-          </div>
-          <div class="toolrow">
-            <button id="btn-more" class="btn small ghost auto" type="button">更多 ▾</button>
-            <button id="btn-reload" class="btn small" type="button">重载面板</button>
+          <button id="btn-oneclick" class="btn small strong wide" disabled title="一键人物打光：建法线 + 蒙版 + 落地图层">一键打光</button>
+          <div class="toolgrid">
+            <button id="btn-usesel" class="btn small" disabled title="用当前选区或图层蒙版作为主体蒙版">读蒙版</button>
+            <button id="btn-adopt" class="btn small" disabled title="重接法线/蒙版：重新读取文档里的辅助图层">重接</button>
+            <button id="btn-comfy" class="btn small strong" disabled title="调用 ComfyUI 生成法线图">算新法线</button>
+            <button id="btn-more" class="btn small ghost" type="button" title="更多工具">更多 ▾</button>
           </div>
           <div id="more-tools" style="display:none">
-          <div class="toolrow">
-            <button id="btn-subnorm" class="btn small" disabled>法线只算主体</button>
-            <button id="btn-flipy" class="btn small" disabled>法线 Y 翻转</button>
-            <button id="btn-normsize" class="btn small" disabled>法线尺寸 2048</button>
-            <button id="btn-hideaux" class="btn small" disabled>隐藏法线层</button>
-          </div>
-          <div class="toolrow">
-            <button id="btn-fuse" class="btn small strong" disabled>自动融合（上层当光照）</button>
-            <button id="btn-prompt" class="btn small" disabled>复制提示词</button>
-          </div>
-          <div class="toolhint" id="sel-info">主体蒙版：未使用 · 选择→主体 → 点「添加图层蒙版」→ 读蒙版</div>
-          <div class="toolrow">
-            <button id="btn-clean-comfy" class="btn small" type="button">清理旧法线图</button>
-          </div>
+            <div class="toolgrid">
+              <button id="btn-subnorm" class="btn small" disabled title="法线只算主体">只算主体</button>
+              <button id="btn-flipy" class="btn small" disabled title="法线 Y 方向翻转">Y 翻转</button>
+              <button id="btn-normsize" class="btn small" disabled title="法线尺寸 2048">2048</button>
+              <button id="btn-hideaux" class="btn small" disabled title="隐藏法线层">隐藏法线</button>
+              <button id="btn-fuse" class="btn small strong" disabled title="自动融合（上层当光照）">自动融合</button>
+              <button id="btn-prompt" class="btn small" disabled title="复制提示词">提示词</button>
+              <button id="btn-clean-comfy" class="btn small" type="button" title="清理旧法线图">清理法线</button>
+              <button id="btn-reload" class="btn small" type="button" title="重新加载面板（不重启 Photoshop）">重载面板</button>
+            </div>
+            <div class="toolhint" id="sel-info">主体蒙版：未使用 · 选择→主体 → 点「添加图层蒙版」→ 读蒙版</div>
           </div>
         </div>
 

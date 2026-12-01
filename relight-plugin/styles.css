@@ -866,3 +866,25 @@ body {
   border-radius: 4px;
   padding: 2px 6px;
 }
+
+/* 两列网格：一行一个按钮太占地方，短标签 + title 悬停提示 */
+.toolgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 6px 0;
+}
+.toolgrid .btn {
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolgrid .btn.wide {
+  grid-column: 1 / -1;
+}
+.tools-card > .btn.wide {
+  width: 100%;
+  display: block;
+}
