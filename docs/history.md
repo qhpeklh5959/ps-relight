@@ -6900,3 +6900,28 @@ fogAdd = 景深雾 × 0.22 × 距离 × (1 − 蒙版权重) × (1 − 只打主
 
 「只打主体」= 100% 时雾完全不出画面，与既有契约一致。
 104 项测试全绿。
+
+---
+
+## 238. 3.38.0：画布预览"没用" —— 第二次点击被"相同渲染跳过"吞了
+
+### 新的端到端测试抓到的
+
+```
+ok   clicking 画布预览 turns it on
+ok   clicking 画布预览 writes pixels      putPixels 1 -> 2
+FAIL clicking again re-renders instead of closing   putPixels 2 -> 2
+```
+
+第二次点「画布预览」时，图层已存在 → `force = false` → 输出签名与上次相同
+（比如没有改任何参数）→ `renderInto()` 直接 `return`，**一个像素都不写**。
+用户看到的就是"点了没反应、画布没变化"。
+
+### 修法
+
+`updateCanvasPreview(forceWrite)`：**点击按钮时强制写入**（`force = true`），
+不再依赖签名判断；拖动滑杆后点一次也一定会重画。
+
+### 附带
+
+新增 3 条端到端判据（开预览 / 写入像素 / 再点重画），107 项全绿。

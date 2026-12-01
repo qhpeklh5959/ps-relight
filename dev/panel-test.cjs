@@ -1285,6 +1285,25 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     ok("depth can still be read from a named layer", !!context.S.depth || !!context.S.normals, context.S.depth ? "depth" : "none");
   }
 
+  console.log("\n[canvas preview click]");
+  {
+    // 点「画布预览」必须真的建层并写入像素（"画布预览还是没用"就是这么查出来的）
+    context.S.canvasPreview = false;
+    const before = calls.putPixels.length;
+    registry.get("btn-canvas").dispatch("click", {});
+    await tick(180);
+    ok("clicking 画布预览 turns it on", context.S.canvasPreview === true, "on=" + context.S.canvasPreview);
+    ok("clicking 画布预览 writes pixels", calls.putPixels.length > before,
+      "putPixels " + before + " -> " + calls.putPixels.length);
+    // 第二次点击 = 重新渲染（而不是关掉）
+    const before2 = calls.putPixels.length;
+    registry.get("btn-canvas").dispatch("click", {});
+    await tick(180);
+    ok("clicking again re-renders instead of closing", context.S.canvasPreview === true && calls.putPixels.length > before2,
+      "on=" + context.S.canvasPreview + " putPixels " + before2 + " -> " + calls.putPixels.length);
+    context.S.canvasPreview = false;
+  }
+
 console.log("\n[slider audit]");
   {
     // 每个滑杆都必须真的改变渲染结果 —— 防的是"滑杆没接上"。

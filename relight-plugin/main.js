@@ -2917,7 +2917,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.37.1";
+var BUILD = "3.38.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3495,7 +3495,7 @@ function scheduleCanvasPreview(delay) {
   }, delay || 0);
 }
 
-async function updateCanvasPreview() {
+async function updateCanvasPreview(forceWrite) {
   if (!S.canvasPreview || S.busy) return;
   var d = activeDoc();
   if (!d || !S.src || docBits(d) !== 8) return;
@@ -3509,7 +3509,7 @@ async function updateCanvasPreview() {
         var layer = await ensurePreviewLayer(d);
         if (!layer) throw new Error("预览图层未建立");
         try {
-          await renderInto(d, layer, "Relight 预览", freshLayer, CANVAS_LIGHTMAP_MAX);
+          await renderInto(d, layer, "Relight 预览", freshLayer || !!forceWrite, CANVAS_LIGHTMAP_MAX);
         } catch (eRender) {
           // never leave an empty 「Relight 预览」 layer behind — and *always*
           // delete it, not only when it was created this call: a stale empty
@@ -3861,7 +3861,8 @@ async function toggleCanvasPreview() {
       dom.btnCanvas.textContent = "画布预览";
       dom.btnCanvas.className = "btn small on";
     }
-    await updateCanvasPreview();
+    // explicit click = regenerate, even if the result would be identical
+    await updateCanvasPreview(true);
     return;
   }
   S.canvasPreview = !S.canvasPreview;
