@@ -2,6 +2,8 @@
 
 ![打光前后](demo/before_after.png)
 
+*左：原图　右：同一张图重新打光（暖光 4600K，从右上 46° 打下来，强度 125%）*
+
 ![面板](demo/panel.png)
 
 Photoshop UXP 插件
