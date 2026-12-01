@@ -34,7 +34,7 @@
               <circle id="aim-dot" class="aim-dot" cx="0" cy="0" r="9" />
             </svg>
             <div class="light-pin" id="light-pin"></div>
-            <div class="stage-hint">拖球外圈调灯的方向 · 景深用「景深 前/后」</div>
+            <div class="stage-hint">拖球：绕圈调方位、离球远近调景深</div>
             <div class="preview-tag" id="preview-tag">对比原图</div>
           </div>
         </div>
@@ -44,7 +44,7 @@
         <div class="card light-card">
           <div class="card-head">
             <span class="sec-title">光照方向</span>
-            <span class="sec-hint">球=主体 · 灯在外</span>
+            <span class="sec-hint">绕圈=方位 · 远近=景深</span>
           </div>
           <div class="lightbox">
             <div class="dial-note" id="ro-src">原光方向 —</div>
@@ -102,23 +102,24 @@
             <span class="sec-title">图层工具</span>
             <span class="sec-hint">上层模型图 + 下层原图</span>
           </div>
-          <button id="btn-oneclick" class="btn small strong wide" disabled title="一键人物打光：建法线 + 蒙版 + 落地图层">一键打光</button>
+          <button id="btn-oneclick" class="btn small strong wide" disabled>一键打光</button>
           <div class="toolgrid">
-            <button id="btn-usesel" class="btn small" disabled title="用当前选区或图层蒙版作为主体蒙版">读蒙版</button>
-            <button id="btn-adopt" class="btn small" disabled title="重接法线/蒙版：重新读取文档里的辅助图层">重接</button>
-            <button id="btn-comfy" class="btn small strong" disabled title="调用 ComfyUI 生成法线图">算新法线</button>
-            <button id="btn-more" class="btn small ghost" type="button" title="更多工具">更多 ▾</button>
+            <button id="btn-usesel" class="btn small" disabled>读蒙版</button>
+            <button id="btn-adopt" class="btn small" disabled>重接</button>
+            <button id="btn-comfy" class="btn small strong" disabled>算法线</button>
+            <button id="btn-reload" class="btn small" type="button">重载</button>
+            <button id="btn-more" class="btn small ghost wide" type="button">更多 ▾</button>
           </div>
+          <div class="toolhint">读蒙版=用当前选区/图层蒙版 · 算法线=调 ComfyUI · 重载=重新载入面板</div>
           <div id="more-tools" style="display:none">
             <div class="toolgrid">
-              <button id="btn-subnorm" class="btn small" disabled title="法线只算主体">只算主体</button>
-              <button id="btn-flipy" class="btn small" disabled title="法线 Y 方向翻转">Y 翻转</button>
-              <button id="btn-normsize" class="btn small" disabled title="法线尺寸 2048">2048</button>
-              <button id="btn-hideaux" class="btn small" disabled title="隐藏法线层">隐藏法线</button>
-              <button id="btn-fuse" class="btn small strong" disabled title="自动融合（上层当光照）">自动融合</button>
-              <button id="btn-prompt" class="btn small" disabled title="复制提示词">提示词</button>
-              <button id="btn-clean-comfy" class="btn small" type="button" title="清理旧法线图">清理法线</button>
-              <button id="btn-reload" class="btn small" type="button" title="重新加载面板（不重启 Photoshop）">重载面板</button>
+              <button id="btn-subnorm" class="btn small" disabled>只算主体</button>
+              <button id="btn-flipy" class="btn small" disabled>Y 翻转</button>
+              <button id="btn-normsize" class="btn small" disabled>尺寸 2048</button>
+              <button id="btn-hideaux" class="btn small" disabled>隐藏法线</button>
+              <button id="btn-fuse" class="btn small strong" disabled>自动融合</button>
+              <button id="btn-prompt" class="btn small" disabled>提示词</button>
+              <button id="btn-clean-comfy" class="btn small" type="button">清理法线</button>
             </div>
             <div class="toolhint" id="sel-info">主体蒙版：未使用 · 选择→主体 → 点「添加图层蒙版」→ 读蒙版</div>
           </div>

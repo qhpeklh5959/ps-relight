@@ -772,16 +772,19 @@ function attachAimSphere() {
     // the disc maps to the frame; ±0.96 of the radius = the frame edge, so the
     // lamp can also be dragged just outside the picture
     // 球 = 主体；灯在球外：拖动只改"灯相对主体的方位"，距离固定为 0.55 个画幅
+    // 绕圈 = 灯相对主体的方位；离球心的远近 = 景深（球缘=同层，越远越靠前，
+    // 落到球上/球内 = 在主体后面）
     var ang = Math.atan2(ny, nx);
-    var dist = 0.55;
+    var dn = Math.sqrt(nx * nx + ny * ny);
+    var depth = (dn - 1.15) / 0.70;          // 1.15R = 同层, 1.85R = 最前
+    depth = Math.max(-1, Math.min(1, depth)) * 100;
+    var dist = Math.max(0.3, Math.min(0.95, 0.3 + dn * 0.45));
     var lx = 0.5 + Math.cos(ang) * dist;
     var ly = 0.55 + Math.sin(ang) * dist;
-    // 拖得越远，灯越远（0.30 ~ 0.95 个画幅）
-    var dn = Math.sqrt(nx * nx + ny * ny);
-    dist = Math.max(0.3, Math.min(0.95, 0.3 + dn * 0.45));
-    lx = 0.5 + Math.cos(ang) * dist;
-    ly = 0.55 + Math.sin(ang) * dist;
-    if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
+    var dz = Math.round(depth / 5) * 5;
+    if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4 &&
+        Math.abs(dz - S.params.headZ) < 0.5) return;
+    S.params.headZ = dz;
     S.lightX = lx;
     S.lightY = ly;
     if (typeof S.lightX0 !== "number") {
@@ -3065,7 +3068,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.22.1";
+var BUILD = "3.23.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
