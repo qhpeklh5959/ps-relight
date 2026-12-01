@@ -1584,7 +1584,10 @@
           var pOld = hdOld > 0 ? Math.pow(hdOld, specExp) : 0;
           // 菲涅尔：掠射角更亮，看起来才像表面反光而不是糊一层白
           var fres = 0.35 + 0.65 * Math.pow(1 - Math.max(0, nZ), 3);
-          spec = (pNew - pOld) * prepSpec * specAmp * fres;
+          // 强度 also drives the highlight (it used to be intensity-independent,
+          // which is why 强度 never changed the sheen on cloth and hair)
+          var specInten = 0.40 + 0.75 * inten;
+          spec = (pNew - pOld) * prepSpec * specAmp * fres * specInten;
         }
         var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * (lam[i] - lam0[i]);
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator

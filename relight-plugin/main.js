@@ -638,7 +638,12 @@ function paintLightPin() {
     var aEl = (Number(S.params.el) * Math.PI) / 180;
     var dirX = -Math.sin(aAz) * Math.cos(aEl);
     var dirY = Math.cos(aAz) * Math.cos(aEl);
-    var len = Math.min(ir.width, ir.height) * 0.35;
+    // fan length follows 灯头仰角: turning the head inward (el small = grazing
+    // across the frame) draws a long cone; pointing it at the viewer (el large)
+    // draws a short one. Keep a floor so it never vanishes.
+    var elFrac = Math.min(1, Math.max(0, Number(S.params.el) / 90));
+    var lenScale = 1.15 - 0.9 * elFrac;
+    var len = Math.min(ir.width, ir.height) * 0.42 * lenScale;
     var ax0 = ir.left - wr.left + ir.width * lx;
     var ay0 = ir.top - wr.top + ir.height * ly;
     var ax1 = ax0 + dirX * len;
@@ -3038,7 +3043,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.55.1";
+var BUILD = "3.56.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
