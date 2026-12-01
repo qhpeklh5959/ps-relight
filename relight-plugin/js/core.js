@@ -1039,9 +1039,22 @@
         var nx3 = x3 / w - lampX;
         var u3 = nx3 * -ay + ny3 * ax;      // across the band
         var v3 = nx3 * ax + ny3 * ay;       // along the light
-        var across = Math.abs(u3) / Math.max(1e-4, halfW);
+        // Discrete shafts: split the band into `count` slots and light only the
+        // middle 55% of each slot, so gaps appear between the rays (this is what
+        // 光柱数 is for; the old single band just read as fog).
+        var rayN = Math.max(1, Math.round(numOr(o.count, 4)));
+        var slot = (2 * halfW) / rayN;
+        var slotIdx = Math.floor((u3 + halfW) / Math.max(1e-5, slot));
+        if (slotIdx < 0 || slotIdx >= rayN) continue;
+        var localU = (u3 + halfW) - slotIdx * slot - slot * 0.5;
+        var rayW = slot * 0.34;
+        if (Math.abs(localU) > rayW) continue;
+        var across = Math.abs(localU) / Math.max(1e-4, rayW);
         var along = v3 / Math.max(0.05, reach);
-        if (across > 1 + softE || along < -softE || along > 1 + softE) continue;
+        if (along < -softE || along > 1 + softE) continue;
+        // each shaft gets its own brightness so they do not look stamped
+        var raySeed = (slotIdx * 2654435761) % 1000 / 1000;
+        var rayGain = 0.55 + 0.75 * raySeed;
         // the band's width already derives from the beam angle, so the strip sits
         // inside the sector by construction — no extra angular clip (which used
         // to eat everything close to the lamp)
@@ -1053,7 +1066,7 @@
         var wgt = edgeA * edgeV * edgeF;
         // the band rewrite left the amplitude far too low (peak ~0.15), which is
         // why 丁达尔 looked dead; 3.2 brings the streak back to a usable level
-        var vv = lit * wgt * 3.2;
+        var vv = lit * wgt * 4.2 * rayGain;
         if (band) band[y3 * w + x3] = wgt;
         out[y3 * w + x3] = vv > 1 ? 1 : vv;
       }
@@ -1062,7 +1075,7 @@
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       return t * t * (3 - 2 * t);
     }
-    return blur(out, w, h, Math.max(1, Math.round(Math.min(w, h) * 0.004)));
+    return blur(out, w, h, Math.max(1, Math.round(Math.min(w, h) * 0.002)));
   }
 
 
