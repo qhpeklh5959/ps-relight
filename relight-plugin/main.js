@@ -305,7 +305,10 @@ function coreParams() {
     az0: S.sourceAz,
     el0: S.sourceEl,
     intensity: S.params.intensity / 100,
-    softGain: 0.6 * Math.pow(Math.max(0.05, S.params.intensity / 100), 1.15),
+    // 强度响应：100% 保持原样，150~200% 提高约 1.3~1.6 倍（以前这段几乎是死的），
+    // 300% 以上不过度加压，避免一拖就整幅过曝
+    softGain: 0.6 * Math.pow(Math.max(0.05, S.params.intensity / 100), 1.15) *
+      (1 + 0.55 * Math.min(1, Math.max(0, S.params.intensity / 100 - 1))),
     ambient: S.params.ambient / 100,
     structure: S.params.structure,
     relief: S.params.relief,
@@ -3043,7 +3046,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.56.0";
+var BUILD = "3.57.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
