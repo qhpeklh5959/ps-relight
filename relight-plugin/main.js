@@ -627,56 +627,57 @@ function paintAimSphere() {
   if (!svg) return;
   var sun = dom.aimSun || (dom.aimSun = document.getElementById("aim-sun"));
   var R = 58;
-  // B+B2: the ball shows WHERE the lamp sits in the frame; the arrow length shows
-  // how far in front of the subject it is (景深). No angles any more.
+  // THE BALL IS THE SUBJECT. The lamp lives *outside* it: its angle around the
+  // ball is the lamp's position in the frame, and its distance from the ball is
+  // the depth slider (+ = in front, − = behind).
   var lx = typeof S.lightX === "number" ? S.lightX : 0.5;
   var ly = typeof S.lightY === "number" ? S.lightY : 0.2;
-  var x = ((lx - 0.5) / 0.75) * R;
-  var y = ((ly - 0.55) / 0.75) * R;
-  var d = Math.sqrt(x * x + y * y);
-  var outside = d > R * 0.96;
-  var far = d > R * 2.4;   // ≈ 1.2 frame widths away → parallel rays
-  // the dot now really leaves the ball; only the SVG viewBox limits how far
-  var boxR = 86;
-  if (d > boxR) { x = (x / d) * boxR; y = (y / d) * boxR; }
+  var depth = typeof S.params.headZ === "number" ? S.params.headZ : 0;
+  var ang = Math.atan2(ly - 0.55, lx - 0.5);
+  var ring = R * (1.06 + 0.34 * ((depth + 100) / 200));   // 1.06R .. 1.40R
+  var x = Math.cos(ang) * ring;
+  var y = Math.sin(ang) * ring;
   if (sun) {
     sun.setAttribute("cx", x.toFixed(1));
     sun.setAttribute("cy", y.toFixed(1));
+    sun.setAttribute("fill", depth < 0 ? "#8fb6ff" : "#ffcf6a");
   }
-  var depth = typeof S.params.headZ === "number" ? S.params.headZ : 0;
-  // the little plane ellipse at the sun tells 前 / 后 at a glance:
-  //   in front (depth > 0) → warm, solid, slightly larger
-  //   behind  (depth < 0) → cool, dashed, smaller (it sits behind the subject)
   var plane = document.getElementById("aim-plane");
   if (plane) {
     plane.setAttribute("cx", x.toFixed(1));
     plane.setAttribute("cy", y.toFixed(1));
     var mag = Math.min(1, Math.abs(depth) / 100);
-    var sc = 1 + (depth > 0 ? 0.25 : -0.3) * mag;
-    plane.setAttribute("rx", (15 * sc).toFixed(1));
-    plane.setAttribute("ry", (5.5 * sc).toFixed(1));
+    var sc = 1 + (depth > 0 ? 0.2 : -0.25) * mag;
+    plane.setAttribute("rx", (13 * sc).toFixed(1));
+    plane.setAttribute("ry", (4.8 * sc).toFixed(1));
     plane.setAttribute("stroke", depth < 0 ? "#6aa8ff" : "#ffcf6a");
     plane.setAttribute("stroke-dasharray", depth < 0 ? "4 3" : "none");
-    plane.setAttribute("opacity", depth === 0 ? "0.35" : "0.95");
+    plane.setAttribute("opacity", depth === 0 ? "0.5" : "0.95");
   }
-  if (sun) sun.setAttribute("fill", depth < 0 ? "#8fb6ff" : "#ffcf6a");
-
-  // UXP ignores url(#gradient) fills, so the "3D" shading is a stack of solid
-  // circles whose centres slide towards the lamp and whose radii shrink.
-  var dxn = (lx - 0.5);
-  var dyn = (ly - 0.55);
-  var dl = Math.sqrt(dxn * dxn + dyn * dyn) || 1;
-  dxn /= dl;
-  dyn /= dl;
-  var strength = Math.min(1.4, dl / 0.45);
+  // beam cone from the lamp towards the ball, opening with 张角
+  var cone = document.getElementById("aim-cone");
   var cd = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
-  // a narrow cone makes the hotspot tighter
-  var tight = 0.55 + 0.45 * (1 - cd / 120);
-  // Depth (景深) changes *how* the ball is lit:
-  //   front  → big bright pool on the lamp's side (frontal light)
-  //   behind → dark face with a bright rim (back light / rim light)
-  var SHADE_LAYERS = 15;
+  if (cone) {
+    var half = (cd * Math.PI) / 360 * 1.4;
+    var back = -Math.sign(ring);
+    var bx = x + Math.cos(ang) * back * R * 1.15;
+    var by = y + Math.sin(ang) * back * R * 1.15;
+    var p1x = Math.cos(ang - half) * R * 1.1;
+    var p1y = Math.sin(ang - half) * R * 1.1;
+    var p2x = Math.cos(ang + half) * R * 1.1;
+    var p2y = Math.sin(ang + half) * R * 1.1;
+    cone.setAttribute("points",
+      x.toFixed(1) + "," + y.toFixed(1) + " " + p2x.toFixed(1) + "," + p2y.toFixed(1) +
+      " " + p1x.toFixed(1) + "," + p1y.toFixed(1));
+    cone.setAttribute("opacity", (0.10 + 0.10 * (1 - cd / 120)).toFixed(3));
+    void bx; void by;
+  }
+  // shading inside the ball follows the lamp's direction and depth
+  var dxn = Math.cos(ang);
+  var dyn = Math.sin(ang);
   var front = Math.max(-1, Math.min(1, depth / 100));
+  var tight = 0.55 + 0.45 * (1 - cd / 120);
+  var SHADE_LAYERS = 15;
   var SHADOW = [27, 32, 39];
   var LITC = [255, 226, 168];
   for (var si = 0; si < SHADE_LAYERS; si++) {
@@ -684,58 +685,36 @@ function paintAimSphere() {
     if (!node) continue;
     var t = si / (SHADE_LAYERS - 1);
     var litAmt;
-    var offDir = 1;
     if (front >= 0) {
-      // layer 0 is the OUTERMOST circle, so "centre bright" means lit grows with t
       litAmt = Math.pow(t, 1.4) * (0.55 + 0.45 * front) * (0.6 + 0.4 * (1 - cd / 120));
     } else {
-      // back light: centre dark, outer rim bright, shifted to the lamp's side
-      // back light: the OUTER layers (small t) carry the rim
-      // back light: the rim sits on the lamp's side, so the offset keeps pointing
-      // at the lamp — only the brightness profile flips
       var rim = Math.max(0, (0.48 - t) / 0.48);
       litAmt = Math.pow(rim, 1.6) * (-front);
-      offDir = 1;
     }
-    var rr = 58 * (0.19 + 0.81 * (1 - t * (0.55 + 0.35 * tight)));
-    var off = 58 * 0.5 * t * 1.15 * strength * offDir;
+    var rr = R * (0.19 + 0.81 * (1 - t * (0.55 + 0.35 * tight)));
+    var off = R * 0.5 * t * 1.15;
     node.setAttribute("r", rr.toFixed(1));
     node.setAttribute("cx", (dxn * off).toFixed(1));
     node.setAttribute("cy", (dyn * off).toFixed(1));
-    var mixc = "rgb(" +
+    node.setAttribute("fill", "rgb(" +
       Math.round(SHADOW[0] + (LITC[0] - SHADOW[0]) * litAmt) + "," +
       Math.round(SHADOW[1] + (LITC[1] - SHADOW[1]) * litAmt) + "," +
-      Math.round(SHADOW[2] + (LITC[2] - SHADOW[2]) * litAmt) + ")";
-    node.setAttribute("fill", mixc);
+      Math.round(SHADOW[2] + (LITC[2] - SHADOW[2]) * litAmt) + ")");
   }
   var shadow = document.getElementById("aim-shadow");
   if (shadow) {
-    shadow.setAttribute("cx", (-dxn * 18).toFixed(1));
+    shadow.setAttribute("cx", (-dxn * 16).toFixed(1));
     shadow.setAttribute("cy", (52 + Math.abs(dyn) * 4).toFixed(1));
     shadow.setAttribute("opacity", (0.42 - 0.18 * Math.min(1, Math.abs(depth) / 100)).toFixed(2));
-  }
-  var cone = document.getElementById("aim-cone");
-  if (cone) {
-    var coneDeg = Math.max(4, Math.min(120, Number(S.params.beamCone) || 60));
-    var half = (coneDeg * Math.PI) / 360 * 1.5;   // exaggerate a bit for display
-    var d2c = Math.sqrt(x * x + y * y) || 1e-6;
-    var ang = Math.atan2(y, x);
-    // two rays from the lamp, spread by 张角, ending on a circle around the ball
-    var rr = Math.max(58, Math.min(88, d2c));
-    var p1x = Math.cos(ang - half) * rr, p1y = Math.sin(ang - half) * rr;
-    var p2x = Math.cos(ang + half) * rr, p2y = Math.sin(ang + half) * rr;
-    cone.setAttribute("points",
-      x.toFixed(1) + "," + y.toFixed(1) + " " + p2x.toFixed(1) + "," + p2y.toFixed(1) +
-      " " + p1x.toFixed(1) + "," + p1y.toFixed(1));
-    cone.setAttribute("opacity", (0.09 + 0.10 * (1 - coneDeg / 120)).toFixed(3));
   }
   var readAz = document.getElementById("aim-read-az");
   var readEl = document.getElementById("aim-read-el");
   if (readAz) {
-    readAz.textContent = "位置 " + Math.round(lx * 100) + "% / " + Math.round(ly * 100) + "%" +
-      (far ? "（远方·平行光）" : outside ? "（画面外）" : "");
+    readAz.textContent = "位置 " + Math.round(lx * 100) + "% / " + Math.round(ly * 100) + "%";
   }
-  if (readEl) readEl.textContent = "景深 " + (depth > 0 ? "前 " : depth < 0 ? "后 " : "") + Math.abs(Math.round(depth)) + "%";
+  if (readEl) {
+    readEl.textContent = "景深 " + (depth > 0 ? "前 " : depth < 0 ? "后 " : "") + Math.abs(Math.round(depth)) + "%";
+  }
 }
 
 /** Drag the sun on the ball: pointer position on the disc = a point on a sphere. */
@@ -786,11 +765,16 @@ function attachAimSphere() {
     var ny = (pointerY(e) - cy) / rad;
     // the disc maps to the frame; ±0.96 of the radius = the frame edge, so the
     // lamp can also be dragged just outside the picture
-    // 球面代表 1.5 个画幅：球缘 ≈ 画外 25%，再往外拖就是"远方灯"（平行光）
-    var lx = 0.5 + nx * 0.75;
-    var ly = 0.55 + ny * 0.75;
-    lx = Math.max(-1.5, Math.min(2.5, lx));
-    ly = Math.max(-1.5, Math.min(2.5, ly));
+    // 球 = 主体；灯在球外：拖动只改"灯相对主体的方位"，距离固定为 0.55 个画幅
+    var ang = Math.atan2(ny, nx);
+    var dist = 0.55;
+    var lx = 0.5 + Math.cos(ang) * dist;
+    var ly = 0.55 + Math.sin(ang) * dist;
+    // 拖得越远，灯越远（0.30 ~ 0.95 个画幅）
+    var dn = Math.sqrt(nx * nx + ny * ny);
+    dist = Math.max(0.3, Math.min(0.95, 0.3 + dn * 0.45));
+    lx = 0.5 + Math.cos(ang) * dist;
+    ly = 0.55 + Math.sin(ang) * dist;
     if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
     S.lightX = lx;
     S.lightY = ly;
@@ -3045,7 +3029,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.10.1";
+var BUILD = "3.11.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
