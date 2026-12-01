@@ -1836,11 +1836,22 @@
             var bcount = prep.beamCount || 3;
             var norm = Math.min(1.6, 2.4 / Math.max(1, Math.sqrt(bcount)));
             // the haze is spread wide, so it needs a healthy gain to read on screen
-            var beamAmt = rayV * prep.tyndall * 2.4 * norm * haze * maskW * depthMul;
+            // 2.4 was far too hot: against a dark frame one shaft became a solid
+            // pale band (a +140 level jump). 0.75 keeps it as a veil.
+            var beamAmt = rayV * prep.tyndall * 0.75 * norm * haze * maskW * depthMul;
             // screen blend, tinted by the light colour: light accumulates
             // without flattening the picture and warm light gives warm shafts
             var tinted = beamAmt * mul[ci];
             val = 1 - (1 - val) * (1 - Math.min(0.85, tinted));
+          }
+          // 景深雾 in 柔光: air thickens away from the lamp, so the slider reads even
+          // where no shaft happens to fall (it only existed in the ratio path)
+          if (prep.hazeStrength > 0.001 && maskW > 0.5) {
+            var fdx = x / w - numOr(prep.lightX, 0.5);
+            var fdy = y / h - numOr(prep.lightY, 0.5);
+            var fdist = Math.sqrt(fdx * fdx + fdy * fdy);
+            var fogA = prep.hazeStrength * 0.05 * fdist * maskW;
+            if (fogA > 0.0005) val = 1 - (1 - val) * (1 - Math.min(0.25, fogA));
           }
           if (shadow) {
             var shx = Math.min(mw - 1, Math.max(0, Math.round((x / w) * (mw - 1))));
@@ -3170,14 +3181,24 @@
           // even where no shaft happens to fall
           // 只打主体 is a hard contract: with the mask on, nothing may leak into
           // the background (the mask test caught the fog doing exactly that)
-          fogAdd = prep.hazeStrength * 0.22 * hazeK * (1 - gconf) * (1 - prep.subjectOnly);
+          fogAdd = prep.hazeStrength * 0.42 * hazeK * (1 - gconf) * (1 - prep.subjectOnly);
         }
-        rowBuf[xx * 2 + 1] = sv * SPEC_GAIN * gconf + rayV * prep.tyndall * 0.9 + fogAdd;
+        // Shafts are haze, not paint: uncapped they added up to +90/255 and read
+        // as a translucent band plastered over the subject.
+        rowBuf[xx * 2 + 1] = sv * SPEC_GAIN * gconf + rayV * prep.tyndall * 0.32 + fogAdd;
       }
 
       for (xx = 0; xx < w; xx++, idx += comps) {
         var kk = rowBuf[xx * 2];
+        // Linear-space addition near black explodes in sRGB (+0.13 linear ≈ +90
+        // levels at the bottom of the curve), which is why the shafts read as a
+        // solid band. Cap the additive part to a fraction of the remaining headroom.
+        var linSrc = SRGB_TO_LIN[src[idx]];
+        // haze shows against mid-tones, not against black: give it a small floor
+        // plus a share of the pixel's own brightness
+        var headroom = 0.03 + 0.3 * linSrc;
         var sf = rowBuf[xx * 2 + 1];
+        if (sf > headroom) sf = headroom;
         // the gel must fade out with the subject mask: applied globally it tinted
         // the umbrella and the leaves, which is what read as "光斑 outside"
         // Without a subject mask the gel used to tint the ENTIRE frame (that is
