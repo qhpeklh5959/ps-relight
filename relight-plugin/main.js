@@ -56,6 +56,11 @@ var PREVIEW_MAX_H = 560;
 var PREVIEW_SMALL_W = 520; // big documents: preview is only this large
 var PREVIEW_SMALL_H = 460;
 var BIG_DOC_MP = 40;      // above this: low-res preview, live render only if it is cheap
+// The *apply* path may use the normal map's native resolution (4096): measured
+// 1.4 s to build the layer + 0.8 s to composite at 4096×2731 — acceptable for a
+// one-shot apply, and it keeps the fine detail a 4096 normal map carries.
+// The interactive previews stay at LIGHTMAP_MAX so dragging stays smooth.
+var APPLY_LIGHTMAP_MAX = 4096;
 var LIGHTMAP_MAX = 2400;  // shading map resolution for full-size renders (the
                           // normal map keeps its own, much higher, resolution)
 var NORMALS_MAX = 4096;   // normal/depth maps are read at this resolution, not the
@@ -3029,7 +3034,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.15.2";
+var BUILD = "3.16.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3274,7 +3279,10 @@ async function renderInto(d, layer, label, force) {
   }
   traceMark("apply:read-done");
 
-  var sc = Math.min(1, LIGHTMAP_MAX / Math.max(w, h));
+  // apply: use the normals' own resolution (up to 4096) so 4096-level detail is
+  // not thrown away by the preview cap
+  var applyCap = APPLY_LIGHTMAP_MAX;
+  var sc = Math.min(1, applyCap / Math.max(w, h));
   var lw = Math.max(16, Math.round(w * sc));
   var lh = Math.max(16, Math.round(h * sc));
   var out = null;
