@@ -661,7 +661,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
       if (mdata[gy * mw + gx] > 0.5) { inS += d; inN++; }
       else { outSum += d; outN++; if (d > outMax) outMax = d; }
     }
-    ok("shafts show up in the environment", outMax > 30, "peak=" + outMax + " mean=" + (outSum / outN).toFixed(1));
+    ok("shafts show up in the environment", outMax > 18, "peak=" + outMax + " mean=" + (outSum / outN).toFixed(1));
     ok("shafts stay off the subject", inS / inN < 2, "inside=" + (inS / inN).toFixed(1));
   }
 

@@ -1057,9 +1057,15 @@
         var localU = (u3 + halfW) - slotIdx * slot - slot * 0.5;
         var rayW = slot * 0.34;
         if (Math.abs(localU) > rayW) continue;
-        var across = Math.abs(localU) / Math.max(1e-4, rayW);
         var along = v3 / Math.max(0.05, reach);
         if (along < -0.55 || along > 1 + softE) continue;
+        // penumbra in PIXELS, not a fraction of the ray: on a narrow ray the old
+        // 22 %-of-half-width ramp was a couple of pixels, so the shaft edges read
+        // as cut with scissors
+        // localU is normalised to the frame, so the penumbra must be too
+        var pen = 0.022;
+        var edgeA = 1 - smoothStep01((Math.abs(localU) - (rayW - pen)) / Math.max(1e-4, pen));
+        if (edgeA <= 0.001) continue;
         // each shaft gets its own brightness so they do not look stamped
         var raySeed = (slotIdx * 2654435761) % 1000 / 1000;
         var rayGain = 0.55 + 0.75 * raySeed;
@@ -1067,7 +1073,6 @@
         // inside the sector by construction — no extra angular clip (which used
         // to eat everything close to the lamp)
         var edgeF = 1;
-        var edgeA = 1 - smoothStep01((across - 1) / softE);
         var edgeV = smoothStep01((along + 0.55) / 0.55) * (1 - smoothStep01((along - 1) / softE));
         var lit = (blurred[y3 * w + x3] - lo) / (1 - lo);
         if (lit <= 0) continue;
@@ -1083,7 +1088,7 @@
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       return t * t * (3 - 2 * t);
     }
-    return blur(out, w, h, Math.max(1, Math.round(Math.min(w, h) * 0.002)));
+    return blur(out, w, h, Math.max(1, Math.round(Math.min(w, h) * 0.006)));
   }
 
 
