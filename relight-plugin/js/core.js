@@ -533,6 +533,7 @@
       subjectMask: p.subjectMask || null,
       maskFeather: clamp(numOr(p.maskFeather, 0.35), 0, 1),
       tyndall: clamp(numOr(p.tyndall, 0), 0, 1),
+      softFine: numOr(p.softFine, 1.0),
       softOpacity: clamp(numOr(p.softOpacity, 0.75), 0, 1),
       softGain: clamp(numOr(p.softGain, 0.6), 0.05, 3),
       beamCount: clamp(numOr(p.beamCount, 3), 1, 12),
@@ -1533,6 +1534,24 @@
       // local contrast: at this gain a face is a smooth solid, so its fine relief
       // was flattened into a plateau. Add the layer's own high-frequency part
       // back so noses and eye sockets stay readable.
+      // Fine detail from the normal map itself: a small-radius high-pass. The
+      // 2% pass below only restores mid frequencies; this one carries the
+      // pore/fabric scale that a 4096 normal map actually contains.
+      if (!(prep.softFine >= 0) || prep.softFine > 0) {
+        var fineR = Math.max(1, Math.round(Math.min(w, h) * 0.0035));
+        var fineLow = blur(b, w, h, fineR);
+        var fineAmt = numOr(prep.softFine, 1.0);
+        if (fineAmt > 0) {
+          for (var fi = 0; fi < n; fi++) {
+            var d = b[fi] - fineLow[fi];
+            if (d > 0.08) d = 0.08;
+            else if (d < -0.08) d = -0.08;
+            var vf = b[fi] + d * fineAmt;
+            b[fi] = vf < 0 ? 0 : vf > 1 ? 1 : vf;
+          }
+        }
+      }
+
       // 形体 (structure) is the user's softening control: when it is high the
       // local-contrast boost must step back, otherwise it re-sharpens the edge
       var lcAmt = 1.4 * (1 - 0.8 * clamp(numOr(prep.structure, 50) / 100, 0, 1));
