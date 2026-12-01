@@ -643,7 +643,13 @@ function paintAimSphere() {
   // absolute mapping: the same formula the drag uses, inverted. The dot therefore
   // sits exactly where the pointer is — inside the ball = the lamp is behind the
   // subject, outside = in front (the old version pinned it to a ring).
-  var dn = 1.15 - (depth / 100) * 0.95;
+  var dn;
+  if (typeof S.aimNx === "number" && typeof S.aimNy === "number" &&
+      Math.abs(Math.atan2(S.aimNy, S.aimNx) - ang) < 0.02) {
+    dn = Math.sqrt(S.aimNx * S.aimNx + S.aimNy * S.aimNy);
+  } else {
+    dn = 1.15 - (depth / 100) * 0.95;
+  }
   if (dn < 0.15) dn = 0.15;
   var x = Math.cos(ang) * dn * R;
   var y = Math.sin(ang) * dn * R;
@@ -774,20 +780,16 @@ function attachAimSphere() {
     // 球 = 主体；灯在球外：拖动只改"灯相对主体的方位"，距离固定为 0.55 个画幅
     // 绕圈 = 灯相对主体的方位；离球心的远近 = 景深（球缘=同层，越远越靠前，
     // 落到球上/球内 = 在主体后面）
+    // 球只管**方位**：景深归「景深 前/后」滑杆，拖球不会改它
     var dn = Math.sqrt(nx * nx + ny * ny);
-    // at the exact centre the angle is undefined: keep the previous one so the
-    // dot does not snap to +x
     var ang = dn < 0.06 ? Math.atan2(S.lightY - 0.55, S.lightX - 0.5) : Math.atan2(ny, nx);
-    // 球心 = 光从相机方向来（正面光）；球缘 = 与主体同层；球外 = 主体背后
-    var depth = (1.15 - dn) / 0.95;
-    depth = Math.max(-1, Math.min(1, depth)) * 100;
-    var dist = Math.max(0.3, Math.min(0.95, 0.3 + dn * 0.45));
+    // 记住指针落点，供绘制用（绝对位置），但只有角度有语义
+    S.aimNx = Math.cos(ang) * Math.min(1.6, Math.max(0.25, dn));
+    S.aimNy = Math.sin(ang) * Math.min(1.6, Math.max(0.25, dn));
+    var dist = 0.55;
     var lx = 0.5 + Math.cos(ang) * dist;
     var ly = 0.55 + Math.sin(ang) * dist;
-    var dz = Math.round(depth / 5) * 5;
-    if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4 &&
-        Math.abs(dz - S.params.headZ) < 0.5) return;
-    S.params.headZ = dz;
+    if (Math.abs(lx - S.lightX) < 1e-4 && Math.abs(ly - S.lightY) < 1e-4) return;
     S.lightX = lx;
     S.lightY = ly;
     if (typeof S.lightX0 !== "number") {
@@ -3071,7 +3073,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.26.0";
+var BUILD = "3.27.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
