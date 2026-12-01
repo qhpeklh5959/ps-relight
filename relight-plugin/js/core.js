@@ -1894,7 +1894,8 @@
         var dn = shNew - shOld;
         if (dn < 0) dn *= 0.45;
 
-        E[idx] = inten * 1.15 * gate * dn * (0.8 + 0.5 * clamp(numOr(prep.materialStrength, 0.6), 0, 1));
+        var eRaw = inten * 0.55 * gate * dn * (0.8 + 0.5 * clamp(numOr(prep.materialStrength, 0.6), 0, 1));
+        E[idx] = eRaw > 0 ? eRaw : 0;
 
         if (specAmt > 0) {
           // 高光只吃**大尺度**法线：微细节里的布料纹理不该决定反光，
@@ -1924,16 +1925,26 @@
     var dot = L[0] * L0[0] + L[1] * L0[1] + L[2] * L0[2];
     var turnDeg = (Math.acos(clamp(dot, -1, 1)) * 180) / Math.PI;
 
+    // 不压暗：负能量在合成阶段没有意义（暗部已经有原图自己的明暗）
+    for (i = 0; i < n; i++) if (E[i] < 0) E[i] = 0;
+
     // 光锥内归一化：宽光束不该因为面积变大而变暗
     var sum = 0;
     for (i = 0; i < n; i++) sum += E[i];
     var mean = sum / Math.max(1, n);
     if (mean > 1e-5) {
       var k = 1 / Math.sqrt(Math.max(0.035, mean));
-      if (k > 2.4) k = 2.4;
-      if (k < 0.6) k = 0.6;
+      if (k > 1.6) k = 1.6;
+      if (k < 0.5) k = 0.5;
       for (i = 0; i < n; i++) { E[i] *= k; S[i] *= Math.min(1.6, k); }
     }
+
+    // 封顶 + 按褶皱尺度柔化：让亮斑是"一层反光"，不是一块过曝
+    var cap = 0.32;
+    for (i = 0; i < n; i++) if (E[i] > cap) E[i] = cap;
+    var er2 = Math.max(1, Math.round(0.003 * Math.min(w, h)));
+    var Es = boxBlur1(E, w, h, er2);
+    for (i = 0; i < n; i++) E[i] = Es[i] * 0.85 + E[i] * 0.15;
 
     // 蒙版
     if (prep.subjectMask) {
@@ -2088,7 +2099,10 @@
         var v = src[o + c] / 255;
         var lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
         var head = lin < 0.996 ? 0.996 - lin : 0.004;
-        var gain = head * (1 - Math.exp(-e / head));
+        // 能量按像素自身亮度缩放：黑衣服上"加 0.35 线性"会变成白斑，
+        // 真实的光是让亮的地方更亮，暗部只轻微抬起
+        var eScaled = e * (0.18 + 0.82 * lin);
+        var gain = head * (1 - Math.exp(-eScaled / head));
         var lin2 = lin + gain * tint[c];
         if (sp > 0) {
           var head2 = lin2 < 0.996 ? 0.996 - lin2 : 0.004;
