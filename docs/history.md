@@ -7425,3 +7425,27 @@ README 里加了说明文字："左：原图　右：同一张图重新打光（
 
 `dev/make-preview.cjs` 支持 `PHOTO_RAW=/path,1024x1536`，可以把真实照片塞进假文档，
 这样截出来的面板图才像真的在用。
+
+---
+
+## 256. 3.51.1：对比图改用 Photoshop 里**真实的两个图层**
+
+### 做法
+
+用 AppleScript → ExtendScript 驱动 Photoshop，对当前文档 `SEV00067.psd`：
+
+1. 找到 `Relight 预览` 层，**隐藏**
+2. 复制文档 → 拼合 → 存 `/tmp/ps_before.png`（6336×9504）
+3. **恢复显示**该层
+4. 再复制 → 拼合 → 存 `/tmp/ps_after.png`
+5. 关闭两个临时副本（不保存），原文档图层与可见性保持原样
+
+导出后两张图直接左右并排成 `demo/before_after.png`：
+
+> 左：原图（隐藏 `Relight 预览` 层）　右：打光后（显示该层）
+
+所以现在这张对比图是**真的 PS 图层合成**，不是我离线重放的估算版。
+
+### 注
+
+原文档状态已确认恢复：`Relight 法线|false ;; Relight 预览|true ;; 图层 3/2/1|true ;; 背景|true`
