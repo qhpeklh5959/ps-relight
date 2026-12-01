@@ -1915,7 +1915,14 @@
         var dn = shNew - shOld;
         if (dn < 0) dn *= 0.45;
 
-        var eRaw = inten * 0.55 * gate * dn * (0.8 + 0.5 * clamp(numOr(prep.materialStrength, 0.6), 0, 1));
+        // 定向项（N·L 差值）+ 一点点"场上光"：只靠定向项的话，光只会落在
+        // 少数正对灯的面上（手、脸），其余部位不动 —— 看着就像"光斑和蒙版错位"
+        // 场上光衰减得更慢（sqrt）：这样整个人都会被抬起来一点，
+        // 而不是只有锥体正中的手和脸
+        // 场上光保留 35% 的底（不随锥体归零）：整片受光区都会抬起来，
+        // 只有"定向造型"才跟着锥体走
+        var fillAmt = inten * 0.20 * (0.35 + 0.65 * Math.sqrt(gate)) * (0.55 + 0.45 * nz);
+        var eRaw = inten * 0.55 * gate * dn * (0.8 + 0.5 * clamp(numOr(prep.materialStrength, 0.6), 0, 1)) + fillAmt;
         E[idx] = eRaw > 0 ? eRaw : 0;
 
         if (specAmt > 0) {
