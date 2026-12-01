@@ -785,6 +785,7 @@
     var n = w * h;
     var sx = new Float32Array(n);
     var sy = new Float32Array(n);
+    var capped = new Uint8Array(n);
     var flat = 0;
     for (var i = 0; i < n; i++) {
       var q = i * comps;
@@ -802,10 +803,26 @@
         var f2 = GMAX * Math.tanh(gm / GMAX) / gm;
         gx *= f2;
         gy *= f2;
+        capped[i] = 1;
       }
       sx[i] = gx;
       sy[i] = gy;
       if (nz > 0.98 && Math.abs(nx) < 0.02 && Math.abs(ny) < 0.02) flat++;
+    }
+    // A hard cap turns a whole mound of extreme normals into one flat plateau —
+    // that reads as a grey "dirty patch" (sword hilt in front of the face). Fill
+    // those pixels from their blurred neighbourhood instead, so the surface stays
+    // smooth and keeps a plausible orientation.
+    var cappedCount = 0;
+    for (var ci2 = 0; ci2 < n; ci2++) if (capped[ci2]) cappedCount++;
+    if (cappedCount > 0 && cappedCount < n * 0.5) {
+      var bx = blur(sx, w, h, 3);
+      var by = blur(sy, w, h, 3);
+      for (var ci3 = 0; ci3 < n; ci3++) {
+        if (!capped[ci3]) continue;
+        sx[ci3] = bx[ci3];
+        sy[ci3] = by[ci3];
+      }
     }
     return { sx: sx, sy: sy, w: w, h: h, flat: flat > n * 0.95, fromNormals: true };
   }

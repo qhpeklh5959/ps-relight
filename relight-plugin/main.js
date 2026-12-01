@@ -3068,7 +3068,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.23.0";
+var BUILD = "3.24.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
