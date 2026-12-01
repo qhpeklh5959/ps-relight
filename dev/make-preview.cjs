@@ -21,16 +21,58 @@ const short = process.argv.includes("short");
 const big = process.argv.includes("big");
 const height = short ? 620 : 820;
 
+// optional: show a real photo in the fake document (demo/photo.png in the repo,
+// or a raw RGB buffer via PHOTO_RAW=path,WxH)
+let photoBytes = null;
+let photoW = 0;
+let photoH = 0;
+(function loadPhoto() {
+  const raw = process.env.PHOTO_RAW;
+  if (!raw) return;
+  const parts = raw.split(",");
+  try {
+    const buf = fs.readFileSync(parts[0]);
+    const dims = (parts[1] || "").split("x").map(Number);
+    if (!dims[0] || !dims[1] || buf.length < dims[0] * dims[1] * 3) return;
+    photoW = dims[0];
+    photoH = dims[1];
+    photoBytes = "new Uint8Array([" + Array.from(buf.subarray(0, photoW * photoH * 3)).join(",") + "])";
+  } catch (e) {
+    photoBytes = null;
+  }
+})();
+const realPhoto = !!photoBytes;
+
 const stubs = `
     <style>
       /* the panel is exactly this box inside Photoshop */
       html, body { width: 360px; height: ${height}px; }
     </style>
     <script>
+      window.__PHOTO = ${photoBytes ? photoBytes : "null"};
+      window.__PHOTO_W = ${photoW || 0};
+      window.__PHOTO_H = ${photoH || 0};
+    </script>
+    <script>
       (function () {
         window.__NO_DOC = ${empty ? "true" : "false"};
         var W = 420, H = 315;
+        // when a real photo is available (demo/photo.png), the harness shows it
+        // instead of the synthetic blob, so screenshots look like real use
+        var REAL = ${realPhoto ? "true" : "false"};
         function makeImage(w, h) {
+          if (REAL && window.__PHOTO) {
+            var d2 = new Uint8Array(w * h * 3);
+            var iw = window.__PHOTO_W, ih = window.__PHOTO_H, px = window.__PHOTO;
+            for (var y2 = 0; y2 < h; y2++) {
+              for (var x2 = 0; x2 < w; x2++) {
+                var sx2 = Math.floor((x2 / w) * iw), sy2 = Math.floor((y2 / h) * ih);
+                var q2 = (sy2 * iw + sx2) * 3, r2 = (y2 * w + x2) * 3;
+                d2[r2] = px[q2]; d2[r2 + 1] = px[q2 + 1]; d2[r2 + 2] = px[q2 + 2];
+              }
+            }
+            return d2;
+          }
           var d = new Uint8Array(w * h * 3);
           for (var y = 0; y < h; y++) {
             for (var x = 0; x < w; x++) {

@@ -523,6 +523,28 @@ body {
 
 .actions.sub {
   margin-top: 6px;
+  /* compact tool strip: three text links separated by thin rules instead of
+     three big buttons competing with the primary action */
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding-top: 4px;
+  border-top: 1px solid #2a2f38;
+}
+.actions.sub .btn.link {
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: #9aa3b0;
+  background: transparent;
+  border: 0;
+}
+.actions.sub .btn.link:hover {
+  color: #e6ebf2;
+}
+.actions.sub .btn.link + .btn.link {
+  border-left: 1px solid #2a2f38;
 }
 
 .btn {

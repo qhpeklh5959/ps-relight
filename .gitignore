@@ -11,6 +11,8 @@ demo/*
 !demo/effect_now.png
 !demo/tyndall_beams.png
 !demo/tyndall_cloud.png
+!demo/before_after.png
+!demo/photo.png
 .work/
 # 依赖与系统文件
 node_modules/

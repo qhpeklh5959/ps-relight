@@ -1,11 +1,17 @@
-# Relight 重新打光 · Photoshop UXP 插件
+# Relight 重新打光
 
-在 Photoshop 里重新打光：拖太阳、转灯头、调色温，**画布上实时看到结果**，满意再落到图层。
+![打光前后](demo/before_after.png)
+
+![面板](demo/panel.png)
+
+Photoshop UXP 插件
+
+在 Photoshop 里重新打光：点画面放灯、拖滑杆调朝向与张角、调色温，**预览实时看到结果**，满意再落到图层。
 不重绘内容——所有像素都来自原图，只改变照明。
 
 - 插件 id：`com.dsh.relight`（面板名「Relight 重新打光」）
 - 运行环境：Photoshop 2027 (28.x) / UXP，8 位 RGB 文档
-- 当前版本：**2.71.0**
+- 当前版本：**3.49.0**
 
 
 ![效果](demo/effect_now.png)
