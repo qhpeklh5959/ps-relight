@@ -1905,8 +1905,11 @@
         var nd = nx * L[0] + ny * L[1] + nz * L[2];
         var nd0 = nx * L0[0] + ny * L0[1] + nz * L0[2];
         // 软过渡（-0.12..0.30），交界是渐变而不是折角
-        var tNew = clamp((nd + 0.12) / 0.42, 0, 1);
-        var tOld = clamp((nd0 + 0.12) / 0.42, 0, 1);
+        // 只让"朝向灯"的面受光：过渡带必须落在 nd>0 一侧。
+        // 原来把 +0.12 的偏移加进来，导致 nd<0（背对灯）也会得到能量，
+        // 于是凹处/背面也亮起来 —— 就是那块不该亮的布。
+        var tNew = clamp(nd / 0.28, 0, 1);
+        var tOld = clamp(nd0 / 0.28, 0, 1);
         var shNew = tNew * tNew * (3 - 2 * tNew);
         var shOld = tOld * tOld * (3 - 2 * tOld);
         var dn = shNew - shOld;
@@ -1958,7 +1961,7 @@
     }
 
     // 封顶 + 按褶皱尺度柔化：让亮斑是"一层反光"，不是一块过曝
-    var cap = 0.32;
+    var cap = 0.12;
     for (i = 0; i < n; i++) if (E[i] > cap) E[i] = cap;
     var er2 = Math.max(1, Math.round(0.003 * Math.min(w, h)));
     var Es = boxBlur1(E, w, h, er2);
