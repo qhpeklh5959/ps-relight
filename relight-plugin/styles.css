@@ -43,9 +43,10 @@ body {
 
 .preview-dock .preview-wrap {
   overflow: hidden;
-  height: 26vh;
-  min-height: 120px;
-  max-height: 280px;
+  /* 预览要"看得清大体效果"：原来 26vh/280 太小，看不清明暗关系 */
+  height: 38vh;
+  min-height: 200px;
+  max-height: 380px;
 }
 
 .preview-dock .card {

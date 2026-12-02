@@ -53,8 +53,8 @@ var Comfy = require("./js/comfy.js");
 
 var PREVIEW_MAX_W = 640;
 var PREVIEW_MAX_H = 560;
-var PREVIEW_SMALL_W = 520; // big documents: preview is only this large
-var PREVIEW_SMALL_H = 460;
+var PREVIEW_SMALL_W = 600; // 大图：低分辨率但更大的预览（长边约 760）
+var PREVIEW_SMALL_H = 760;
 var BIG_DOC_MP = 40;      // above this: low-res preview, live render only if it is cheap
 // The *apply* path may use the normal map's native resolution (4096): measured
 // 1.4 s to build the layer + 0.8 s to composite at 4096×2731 — acceptable for a
@@ -2171,6 +2171,17 @@ function renderSoftPreview() {
   }
   // 3.62：回到柔光内核（受光面最自然的那套）+ 合成后单独叠一层高光
   // （暗衣服的褶皱反光），黑位由柔光本身保住。
+  //
+  // 拖动滑杆时用"降采样源"渲染（合成是主要开销：507x760 时 234 ms）：
+  // 拖的时候用 60% 尺寸 → 约 1/3 时间；松手仍用完整尺寸出清晰图。
+  var quick = !!S.quickPreview && S.srcSmall && S.srcSmall.w < S.src.w;
+  if (quick) {
+    var qs = S.srcSmall;
+    var qprep = RL.prepare(coreParams(), qs.w, qs.h);
+    var qfield = RL.fieldDownsample(field, qs.w);
+    var qmap = RL.buildSoftLightMap(qfield, qprep);
+    return RL.applySoftLight(qs.data, qs.w, qs.h, qs.comps, qmap, qprep);
+  }
   var map = RL.buildSoftLightMap(RL.fieldDownsample(field, S.src.w), prep);
   return RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
 }
@@ -2363,16 +2374,23 @@ function onParamChange(key, commit) {
   // Always the same resolution — drag and release must look identical. Only the
   // *rate* is limited while dragging (90 ms), never the quality.
   S.fastDrag = false;
+  // 拖动中（commit=false）用降采样预览；松手/显式刷新用完整尺寸
+  S.quickPreview = !commit;
   var wait = 0;
   if (!commit) {
     var since = Date.now() - S.lastRender;
-    wait = since > 90 ? 0 : 90 - since;
+    // 预览更大后单帧更贵，拖动时限流放宽到 120 ms，松手仍然立即出图
+    wait = since > 120 ? 0 : 120 - since;
   }
   schedulePreview(wait);
   // canvas preview is a full-resolution pass (60 Mpx here): only refresh it when
   // the user lets go of a slider, and wait long enough that they have really
   // stopped. Dragging updates the small preview only.
-  if (commit) scheduleCanvasPreview(900);
+  if (commit) {
+    scheduleCanvasPreview(900);
+    // 松手：把预览从"拖动用的降采样"重画成完整尺寸
+    schedulePreview(60);
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -2472,6 +2490,24 @@ async function refreshSource(forceEstimate) {
     var comps = idata.components || (idata.hasAlpha ? 4 : 3);
     var bytes = await imageBytes(idata);
     S.src = { w: idata.width, h: idata.height, comps: comps, data: bytes };
+    // 拖动滑杆时用的 60% 降采样副本（合成是主要开销）
+    try {
+      var sw = Math.max(64, Math.round(idata.width * 0.6));
+      var sh = Math.max(64, Math.round(idata.height * 0.6));
+      var sm = new Uint8Array(sw * sh * comps);
+      for (var sy2 = 0; sy2 < sh; sy2++) {
+        var srcY = Math.min(idata.height - 1, Math.floor((sy2 + 0.5) * idata.height / sh));
+        for (var sx2 = 0; sx2 < sw; sx2++) {
+          var srcX = Math.min(idata.width - 1, Math.floor((sx2 + 0.5) * idata.width / sw));
+          var qa = (srcY * idata.width + srcX) * comps;
+          var qb = (sy2 * sw + sx2) * comps;
+          for (var cc = 0; cc < comps; cc++) sm[qb + cc] = bytes[qa + cc];
+        }
+      }
+      S.srcSmall = { w: sw, h: sh, comps: comps, data: sm };
+    } catch (eSmall) {
+      S.srcSmall = null;
+    }
     // a blank read is the #1 reason "nothing changes": every preview/canvas render
     // would then be identical to the source. Say so instead of rendering silently.
     (function () {
@@ -3044,7 +3080,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.66.0";
+var BUILD = "3.67.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
