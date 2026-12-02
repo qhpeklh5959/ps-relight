@@ -2200,15 +2200,10 @@ function renderSoftPreview() {
     var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
     field = RL.fieldFromLuminance(lum, S.src.w, S.src.h, prep);
   }
-  // 3.61 干净内核：两尺度法线 + 线性差值叠加 + 独立高光（预览与应用同源）
-  var lw = S.src.w;
-  var lh = S.src.h;
-  var lum = RL.luminance(S.src.data, lw, lh, S.src.comps);
-  var light = RL.buildCleanLight(RL.fieldDownsample(field, lw), prep, lum);
-  var extra = RL.cleanExtras(S.src.data, light.w, light.h, S.src.comps, prep, light.gate, light.turn);
-  // 输出必须按**图像**尺寸（applyCleanLight 内部按比例采样光照图），
-  // 否则图下半截没有像素，会渲染成黑块
-  return RL.applyCleanLight(S.src.data, S.src.w, S.src.h, S.src.comps, light, prep, extra);
+  // 3.62：回到柔光内核（受光面最自然的那套）+ 合成后单独叠一层高光
+  // （暗衣服的褶皱反光），黑位由柔光本身保住。
+  var map = RL.buildSoftLightMap(RL.fieldDownsample(field, S.src.w), prep);
+  return RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
 }
 
 function renderNormalsPreview() {
@@ -3087,7 +3082,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.61.8";
+var BUILD = "3.62.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3418,11 +3413,8 @@ async function renderInto(d, layer, label, force, cap) {
       sField = RL.fieldFromLuminance(shadingAtMapSize(src, w, h, comps, lw, lh), lw, lh, sPrep);
     }
     outLightSize = lw + "x" + lh;
-    // 应用与预览同源
-    var cLum = RL.luminance(src, w, h, comps);
-    var cLight = RL.buildCleanLight(downsampleCached(sField, lw), sPrep, cLum);
-    var cExtra = RL.cleanExtras(src, cLight.w, cLight.h, comps, sPrep, cLight.gate, cLight.turn);
-    out = RL.applyCleanLight(src, w, h, comps, cLight, sPrep, cExtra);
+    out = RL.applySoftLight(src, w, h, comps,
+      RL.buildSoftLightMap(downsampleCached(sField, lw), sPrep), sPrep);
   }
 
   if (!out && S.depth && S.depthLayerId) {

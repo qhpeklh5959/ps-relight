@@ -1599,6 +1599,7 @@
     // the slider had no visible effect in the default algorithm
     var specAmp = 1.9 * (0.2 + 1.9 * matFeel);
     var b = new Float32Array(n);
+    var specMap = new Float32Array(n);
     var bDiffuse = new Float32Array(n);   // same layer without the specular term
     var smoothB = null;   // low-passed layer, used only for the gel weight
     var sx = field.sx;
@@ -1693,7 +1694,10 @@
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
         var ua = Math.abs(u);
-        var softLayer = 0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(ua, 2.2) + spec;
+        // 高光单独存一张图：柔光层对暗部本来就压得狠，暗衣服的褶皱反光会被吃掉。
+        // 存出来在**合成之后**用 screen 叠加，黑布上的褶皱才能反光（黑位不动）。
+        if (spec > 0) specMap[i] = spec;
+        var softLayer = 0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(ua, 2.2);
         // 环境光 dilutes the relight: more ambient = the new light competes with
         // an existing fill, so the change reads gentler. It scales the *change*
         // only, so "target light == original light" still means no change at all.
@@ -1760,7 +1764,7 @@
           b[lci] = 0.5 + 0.5 * Math.tanh((v2 - 0.5) * 2.4);
         }
       }
-      return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
+      return { b: b, d: bDiffuse, s: specMap, w: w, h: h, flat: field.flat };
     }
 
     var dirs = prep.softDirs || [prep.L];
@@ -1791,7 +1795,7 @@
       var v2 = b[lci] + hl * 1.4;
       b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
     }
-    return { b: b, d: bDiffuse, w: w, h: h, flat: field.flat };
+    return { b: b, d: bDiffuse, s: specMap, w: w, h: h, flat: field.flat };
   }
 
   /**
@@ -2199,6 +2203,9 @@
     // 形体 = how soft the shading is. This is the one place both the lamp path
     // and the directional fallback go through, so the slider can't be half-dead.
     var bf = lightMap.b;
+    // 高光图（可能不存在）：在合成之后 screen 叠加，暗布褶皱才有反光
+    var specArr = lightMap.s || null;
+    var specAddGain = clamp(numOr(prep.specAddGain, 1), 0, 3);
     var softR = Math.round(numOr(prep.radius, 1) - 1);
     if (softR >= 1) {
       if (lightMap.d) {
@@ -2314,6 +2321,12 @@
         var t0 = bf[y0 * mw + x0] + (bf[y0 * mw + x1] - bf[y0 * mw + x0]) * fx;
         var t1 = bf[y1 * mw + x0] + (bf[y1 * mw + x1] - bf[y1 * mw + x0]) * fx;
         var bb = t0 + (t1 - t0) * fy;
+        var smIdx = 0;
+        if (specArr) {
+          var smx = Math.min(mw - 1, Math.max(0, Math.round((x / w) * (mw - 1))));
+          var smy = Math.min(mh - 1, Math.max(0, Math.round((y / h) * (mh - 1))));
+          smIdx = smy * mw + smx;
+        }
         var rayV = 0;
         if (rays) {
           var r0 = rays[y0 * mw + x0] + (rays[y0 * mw + x1] - rays[y0 * mw + x0]) * fx;
@@ -2481,6 +2494,16 @@
           } else if (val > 0.995 && srcV < 0.99) {
             // guard: a bright-but-not-white pixel must not be pushed to pure white
             val = 0.995;
+          }
+          // 褶皱反光：在所有变换之后单独 screen 一层高光。
+          // 柔光层对暗部压缩太狠，暗衣服上的受光面几乎看不出来；
+          // 这一步是"加光"，不动黑位（也是旧内核里最自然的那种反光）。
+          if (specArr) {
+            var sAmt = specArr[smIdx] * specAddGain;
+            if (sAmt > 0.0005) {
+              var specVal = Math.min(0.70, sAmt * 2.2);
+              val = 1 - (1 - val) * (1 - specVal);
+            }
           }
           out[q + ci] = val <= 0 ? 0 : val >= 1 ? 255 : (val * 255 + 0.5) | 0;
         }
