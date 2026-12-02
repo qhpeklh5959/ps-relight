@@ -2847,7 +2847,8 @@ async function adoptDocumentAssets(force) {
       var all = d.layers || [];
       for (var j = 0; j < all.length; j++) {
         var nm = String((all[j] && all[j].name) || "");
-        if (/法线|normal|nrm/i.test(nm)) {
+        // 法线图 / 深度图都要能认出来（神经滤镜导出的层常叫「深度图」）
+        if (/法线|normal|nrm|深度|depth|disp|disparity|高度|height/i.test(nm)) {
           target = all[j];
           break;
         }
@@ -3019,7 +3020,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.64.2";
+var BUILD = "3.64.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -8682,3 +8682,35 @@ renderInto()         →  同一套（+ cleanExtras 已并入 applySoftLight 的
 | 修后 30% vs 70% | 1.29 | 27 | 7.8% |
 
 101 项全绿。
+
+---
+
+## 291. 3.64.3：自动识别深度图（以前只认「法线/normal/nrm」）
+
+### 原来怎么做的
+
+`adoptDocumentAssets()` 会在接上文档时自动找图层：
+
+```js
+if (/法线|normal|nrm/i.test(nm)) { target = layer; break; }   // ← 只认法线
+```
+
+- 找到 → `loadDepthFromLayer()`，内部用 `looksLikeNormals()` **自动判**是法线还是深度；
+- 所以**内容层面一直能识别深度图**，但**名字层面**不认「深度图 / depth / disp」。
+
+结果是：层叫「深度图」时只能靠"取最上面那个非背景层"的兜底，不保证命中。
+
+### 现在
+
+```js
+/法线|normal|nrm|深度|depth|disp|disparity|高度|height/i
+```
+
+名字命中后仍然由 `looksLikeNormals()` 判断类型，实测：
+
+| 输入 | looksLikeNormals | 结果 |
+| --- | --- | --- |
+| 灰度渐变图（深度图） | `false` | 当**深度**用 ✓ |
+| 蓝紫法线图 | `true` | 当**法线**用 ✓ |
+
+日志会写 `layer '深度图' 1024x1536 blue%=… gray=… → depth`。
