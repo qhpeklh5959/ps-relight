@@ -1919,9 +1919,12 @@
         // 少数正对灯的面上（手、脸），其余部位不动 —— 看着就像"光斑和蒙版错位"
         // 场上光衰减得更慢（sqrt）：这样整个人都会被抬起来一点，
         // 而不是只有锥体正中的手和脸
-        // 场上光保留 35% 的底（不随锥体归零）：整片受光区都会抬起来，
-        // 只有"定向造型"才跟着锥体走
-        var fillAmt = inten * 0.20 * (0.35 + 0.65 * Math.sqrt(gate)) * (0.55 + 0.45 * nz);
+        // 场上光保留 35% 的底（不随锥体归零），但**黑阶不吃它**：
+        // 纯黑（布料/发丝的死黑）必须保持黑，只有中间调以上才抬起，
+        // 否则整幅就像蒙了一层灰。
+        var lumSelf = lum ? lum[idx] : 0.5;
+        var fillKeep = lumSelf < 0.04 ? 0 : lumSelf > 0.20 ? 1 : (lumSelf - 0.04) / 0.16;
+        var fillAmt = inten * 0.20 * (0.35 + 0.65 * Math.sqrt(gate)) * (0.55 + 0.45 * nz) * fillKeep;
         var eRaw = inten * 0.55 * gate * dn * (0.8 + 0.5 * clamp(numOr(prep.materialStrength, 0.6), 0, 1)) + fillAmt;
         E[idx] = eRaw > 0 ? eRaw : 0;
 
@@ -2157,7 +2160,9 @@
         var head = lin < 0.996 ? 0.996 - lin : 0.004;
         // 能量按像素自身亮度缩放：黑衣服上"加 0.35 线性"会变成白斑，
         // 真实的光是让亮的地方更亮，暗部只轻微抬起
-        var eScaled = e * (0.18 + 0.82 * lin);
+        // 黑阶不抬：这是旧柔光内核"受光面最自然"的关键 —— 死黑保持死黑。
+        // 只在有亮度的地方加光，中间调上升最快。
+        var eScaled = e * Math.max(0, Math.min(1, (lin - 0.006) * 4.2));
         var gain = head * (1 - Math.exp(-eScaled / head));
         var lin2 = lin + gain * tint[c];
         if (sp > 0) {
