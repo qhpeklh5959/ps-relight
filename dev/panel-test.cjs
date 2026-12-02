@@ -1488,6 +1488,21 @@ console.log("\n[reset]");
     ok("reset restores the defaults", context.S.params.intensity !== 199, "intensity=" + context.S.params.intensity);
   }
 
+  console.log("\n[normals + depth together]");
+  {
+    const W = 96, H = 96;
+    const mk = (val) => ({ w: W, h: H, sx: new Float32Array(W * H).fill(val), sy: new Float32Array(W * H).fill(0), flat: false });
+    const base = mk(0.4), det = mk(0.4);
+    for (let i = 0; i < det.sx.length; i++) det.sx[i] = 0.4 + 0.12 * Math.sin(i * 0.7);
+    const combined = coreMod.combineFields(base, det, 1);
+    let dev = 0;
+    for (let i = 0; i < combined.sx.length; i++) dev += Math.abs(combined.sx[i] - 0.4);
+    ok("normals and depth can be used together", combined.sx.length === W * H && dev / combined.sx.length > 0.01,
+      "mean detail=" + (dev / combined.sx.length).toFixed(4));
+    const onlyBase = coreMod.combineFields(base, null, 1);
+    ok("combining with a missing field returns the other one", onlyBase === base, String(onlyBase === base));
+  }
+
   console.log("\n[stale preview cleanup]");
   {
     // 重载面板后，上一次的「Relight 预览」应被删掉（保留当前会话那层和已应用的图层）

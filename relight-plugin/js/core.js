@@ -3102,6 +3102,48 @@
    * high level
    * ------------------------------------------------------------------ */
 
+  /**
+   * 法线 + 深度**一起用**：
+   *  - 深度给"大尺度形体"（哪块面朝哪、侧面/顶面），用 smoothing 后的低中频；
+   *  - 法线给"细节"（布纹、褶皱、皮肤起伏），只取它的高频部分。
+   * 两者分辨率不同，先统一到较细的一档再相加。
+   */
+  function combineFields(baseField, detailField, detailWeight) {
+    if (!baseField) return detailField;
+    if (!detailField) return baseField;
+    var w = Math.max(baseField.w, detailField.w);
+    var h = Math.max(baseField.h, detailField.h);
+    var bsx = resamplePlane(baseField.sx, baseField.w, baseField.h, w, h);
+    var bsy = resamplePlane(baseField.sy, baseField.w, baseField.h, w, h);
+    var dsx = resamplePlane(detailField.sx, detailField.w, detailField.h, w, h);
+    var dsy = resamplePlane(detailField.sy, detailField.w, detailField.h, w, h);
+    // 细节 = 法线场减去它自己的低频（保留布纹/褶皱，不重复深度已经给过的形体）
+    var r = Math.max(1, Math.round(0.012 * Math.min(w, h)));
+    var dlow = blur(dsx, w, h, r);
+    var dlowY = blur(dsy, w, h, r);
+    var k = clamp(numOr(detailWeight, 1), 0, 2);
+    var sx = new Float32Array(w * h);
+    var sy = new Float32Array(w * h);
+    for (var i = 0; i < w * h; i++) {
+      sx[i] = bsx[i] + (dsx[i] - dlow[i]) * k;
+      sy[i] = bsy[i] + (dsy[i] - dlowY[i]) * k;
+    }
+    return { sx: sx, sy: sy, w: w, h: h, flat: false, fromNormals: true };
+  }
+
+  function resamplePlane(src, sw, sh, dw, dh) {
+    var out = new Float32Array(dw * dh);
+    if (sw === dw && sh === dh) { out.set(src); return out; }
+    for (var y = 0; y < dh; y++) {
+      var sy0 = Math.min(sh - 1, Math.floor((y + 0.5) * sh / dh));
+      for (var x = 0; x < dw; x++) {
+        var sx0 = Math.min(sw - 1, Math.floor((x + 0.5) * sw / dw));
+        out[y * dw + x] = src[sy0 * sw + sx0];
+      }
+    }
+    return out;
+  }
+
   /** 兜底渲染：没有法线/深度时，用亮度估形状再走柔光（倍率路径已删除）。 */
   function renderSoftFallback(src, w, h, comps, params) {
     var prep = prepare(params, w, h);
@@ -3142,6 +3184,7 @@
     looksLikeNormals: looksLikeNormals,
     applySoftLight: applySoftLight,
     renderSoftFallback: renderSoftFallback,
+    combineFields: combineFields,
     boxBlur1: boxBlur1,
     fieldDownsample: fieldDownsample,
     tyndallField: tyndallField,

@@ -8775,3 +8775,40 @@ if (act && mapName.test(act.name)) target = act;
 日志会多一行 `layer '深度图' 6336x9504 blue%=… gray=LO-HI → depth`，
 `gray=` 那一段就是深度图的实际灰度范围 —— 如果它接近全白（比如 250-255），
 那深度图本身没有对比度，法线会是平的、光照自然不跟着朝向变。
+
+---
+
+## 294. 3.65.0：法线和深度**一起用**（以前是二选一）
+
+### 以前
+
+```js
+if (S.normals) field = S.normals;        // 有法线就用法线
+else if (S.depth) field = ...            // 没法和线才用深度
+```
+
+两者是互斥的：所以"加了深度图，看起来没变化" —— 深度压根没参与。
+
+### 现在
+
+```js
+field = combineFields(depthField, normalField)   // 两个都有时
+```
+
+分工：
+
+| 来源 | 提供什么 |
+| --- | --- |
+| **深度图** | 大尺度形体（哪块面朝哪、侧面/顶面），`relief` 控制强度 |
+| **法线图** | 细节（布纹、褶皱、皮肤起伏）—— 只取它减去自身低频后的高频部分，避免和深度重复 |
+
+实现：`core.combineFields()` —— 两场先重采样到较细一档，再 `base + (detail − blur(detail))`。
+
+### 测试
+
+新增 2 项：
+
+- `normals and depth can be used together`（合成后细节确实叠加，平均 0.076）；
+- `combining with a missing field returns the other one`。
+
+103 项全绿。
