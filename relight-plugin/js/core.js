@@ -2499,9 +2499,11 @@
           // 柔光层对暗部压缩太狠，暗衣服上的受光面几乎看不出来；
           // 这一步是"加光"，不动黑位（也是旧内核里最自然的那种反光）。
           if (specArr) {
-            var sAmt = specArr[smIdx] * specAddGain;
+            // 反光按**像素自身亮度**给：暗处（黑布、黑发）只有很淡的一层，
+            // 亮处才明显。绝对值叠加会在暗处直接烧成白斑。
+            var sAmt = specArr[smIdx] * specAddGain * (0.10 + 0.90 * a);
             if (sAmt > 0.0005) {
-              var specVal = Math.min(0.70, sAmt * 2.2);
+              var specVal = Math.min(0.45, sAmt * 2.4);
               val = 1 - (1 - val) * (1 - specVal);
             }
           }
