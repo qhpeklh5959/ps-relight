@@ -2,7 +2,7 @@
 
 ![打光前后](demo/before_after.png)
 
-*左：原图（隐藏 `Relight 预览` 层）　右：打光后（显示该层）—— 直接从 Photoshop 导出的两层合成，同一张 6336×9504 原片*
+*左：原图（隐藏 `Relight 打光` 层）　右：打光后（显示该层）—— 直接从 Photoshop 导出的两层合成，同一张 6336×9504 原片*
 
 ![面板](demo/panel.png)
 
