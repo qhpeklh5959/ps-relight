@@ -1430,7 +1430,9 @@
         // makes the yellow fan a real control
         var spot = spill * 0.35 + (1 - spill * 0.35) * lobe * cone;
         // 光照范围 = 光能照多远（穿透深度）：小范围只在灯附近有光，大范围衰减很慢
-        var reach = (0.38 + 1.5 * softW) * Math.min(w, h);
+        // 灯内禀的衰减半径固定（不再随「光照范围」变），否则 distNorm 的全局归一化
+        // 会把范围滑杆的效果正好抵消掉。范围改由 rangeFall 在外层控制。
+        var reach = 1.7 * Math.min(w, h);
         // Falloff measured from the SUBJECT, not from the lamp: a lamp parked at
         // the top-right made the pool hot in the corner and dark on the person,
         // which read as "the lit area is somewhere else". The cone already
@@ -1701,7 +1703,21 @@
         // 恒等：目标光 == 原光（同灯、同朝向 1° 内）→ 不加任何光，
         // 「对齐原光向 / 对比原图」仍然逐像素等于原图
         if (sameLight) dnEff = 0;
-        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * dnEff;
+        // 「光照范围」必须真的控制"照多远"：distNorm 是全局归一化，
+        // 会把灯本身的衰减抵消掉，于是这根滑杆以前几乎是死的。
+        // 这里补一个以灯为中心、半径随滑杆变化的局部衰减。
+        var xi2 = i % w;
+        var yi2 = (i - xi2) / w;
+        var ddx2 = xi2 - px;
+        var ddy2 = yi2 - py;
+        var dd2 = Math.sqrt(ddx2 * ddx2 + ddy2 * ddy2) / Math.max(1, Math.min(w, h));
+        var reachR = 0.22 + 1.25 * clamp(numOr(prep.softW, 0.5), 0, 1);
+        // 三次方 + 软截止：让"照不到"真的存在，而不是被归一化抹平
+        var rr = dd2 / reachR;
+        var rangeFall = 1 / (1 + rr * rr * rr);
+        var cutA = (dd2 - reachR * 1.35) / (reachR * 0.25);
+        if (cutA > 0) rangeFall *= cutA >= 1 ? 0 : 1 - cutA * cutA * (3 - 2 * cutA);
+        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * dnEff * rangeFall;
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
