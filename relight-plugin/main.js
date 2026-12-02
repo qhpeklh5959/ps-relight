@@ -347,7 +347,9 @@ function coreParams() {
     softOpacity: Math.min(1, S.params.relief / 300),
     subjectMask: S.subject || null,
     maskFeather: S.params.maskFeather / 100,
-    shadow: S.params.shadow / 100
+    shadow: S.params.shadow / 100,
+    // 深度图：提供"前后光强 / 空气雾 / 遮挡阴影"，不是拿来当法线用
+    depthMap: S.depth ? { w: S.depth.w, h: S.depth.h, data: S.depth.data, invert: !!S.depthInvert } : null
   };
 }
 
@@ -2157,14 +2159,8 @@ function renderSoftPreview() {
   // greyscale lighting layer from the normals, soft-light composited
   var prep = RL.prepare(coreParams(), S.src.w, S.src.h);
   var field;
-  if (S.normals && S.depth) {
-    // 法线给细节、深度给大形体 —— 两者一起用
-    field = RL.combineFields(
-      depthFieldAt(S.depth.data, S.depth.w, S.depth.h, S.params.relief / 100),
-      S.normals,
-      1
-    );
-  } else if (S.normals) {
+  if (S.normals) {
+    // 法线就是法线（明暗细节）；深度图不走这里 —— 它的活是前后光强/雾/遮挡
     field = S.normals;
   } else if (S.depth) {
     field = depthFieldAt(S.depth.data, S.depth.w, S.depth.h, S.params.relief / 100);
@@ -3048,7 +3044,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.65.0";
+var BUILD = "3.66.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3354,10 +3350,6 @@ async function renderInto(d, layer, label, force, cap) {
     // applied picture looked different from the preview)
     var sPrep = RL.prepare(coreParams(), lw, lh);
     var sField = S.normals || null;
-    if (S.normals && S.depth) {
-      var dComb = depthFieldAt(S.depth.data, S.depth.w, S.depth.h, S.params.relief / 100);
-      sField = RL.combineFields(dComb, S.normals, 1);
-    }
     if (!sField && S.depth && S.depthLayerId) {
       try {
         var sdres = await imaging.getPixels({

@@ -555,6 +555,7 @@
       softGain: clamp(numOr(p.softGain, 0.6), 0.05, 3),
       beamCount: clamp(numOr(p.beamCount, 3), 1, 12),
       hazeMap: p.hazeMap || null,
+      depthMap: p.depthMap || null,
       hazeStrength: clamp(numOr(p.hazeStrength, 0.6), 0, 1),
       lightX: 0.5,
       lightY: 0.5,
@@ -1576,6 +1577,15 @@
     return b;
   }
 
+  /** 从深度图取归一化值（0..1，1 = 离镜头近）；invert 时翻转。 */
+  function sampleDepth(dm, u, v) {
+    var x = Math.min(dm.w - 1, Math.max(0, Math.round(u * (dm.w - 1))));
+    var y = Math.min(dm.h - 1, Math.max(0, Math.round(v * (dm.h - 1))));
+    var val = dm.data[y * dm.w + x] / 255;
+    if (dm.invert) val = 1 - val;
+    return val;
+  }
+
   function buildSoftLightMap(field, prep) {
     var w = field.w;
     var h = field.h;
@@ -1607,6 +1617,7 @@
     var sx = field.sx;
     var sy = field.sy;
     var inten = prep.intensity;
+    var depMap = prep.depthMap || null;
     var gain = numOr(prep.softGain, 0.6);
     var beamFocus = numOr(prep.beamFocus, 1);
     var areaGain = 1;
@@ -1717,7 +1728,18 @@
         var rangeFall = 1 / (1 + rr * rr * rr);
         var cutA = (dd2 - reachR * 1.35) / (reachR * 0.25);
         if (cutA > 0) rangeFall *= cutA >= 1 ? 0 : 1 - cutA * cutA * (3 - 2 * cutA);
-        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * dnEff * rangeFall;
+        // 深度图：灯到表面的三维距离（前后光强）。
+        // 深度图该干的是"离灯远近 / 遮挡 / 雾"，不是拿它当法线。
+        var depthFall = 1;
+        if (depMap) {
+          var dz = sampleDepth(depMap, xi2 / w, yi2 / h);
+          var lampZ01 = 0.5 + 0.45 * clamp(numOr(prep.headZ, 0), -1, 1);
+          var dzDelta = (lampZ01 - dz) * 1.6;
+          var dd3 = Math.sqrt(dd2 * dd2 + dzDelta * dzDelta);
+          var zr = dd3 / (reachR * 1.15);
+          depthFall = 1 / (1 + zr * zr);
+        }
+        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * dnEff * rangeFall * depthFall;
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
@@ -2135,6 +2157,11 @@
             var fdx = x / w - numOr(prep.lightX, 0.5);
             var fdy = y / h - numOr(prep.lightY, 0.5);
             var fdist = Math.sqrt(fdx * fdx + fdy * fdy);
+            // 有深度图时雾按"远近"算（景深雾），否则按"离灯距离"
+            if (prep.depthMap) {
+              var dzf2 = 1 - sampleDepth(prep.depthMap, x / w, y / h);
+              fdist = Math.max(fdist * 0.35, dzf2 * 1.3);
+            }
             var fogA = prep.hazeStrength * 0.05 * fdist * maskW;
             if (fogA > 0.0005) val = 1 - (1 - val) * (1 - Math.min(0.25, fogA));
           }
