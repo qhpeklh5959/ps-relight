@@ -1488,6 +1488,24 @@ console.log("\n[reset]");
     ok("reset restores the defaults", context.S.params.intensity !== 199, "intensity=" + context.S.params.intensity);
   }
 
+  console.log("\n[stale preview cleanup]");
+  {
+    // 重载面板后，上一次的「Relight 预览」应被删掉（保留当前会话那层和已应用的图层）
+    const staleA = { id: 90001, name: "Relight 预览", visible: true, kind: "pixel", bounds: { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 } };
+    const staleB = { id: 90002, name: "Relight 预览", visible: true, kind: "pixel", bounds: { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 } };
+    const keepMe = { id: 90003, name: "Relight 打光", visible: true, kind: "pixel", bounds: { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 } };
+    fakeDoc.layers.push(staleA, staleB, keepMe);
+    const candidates = fakeDoc.layers.filter((l) => l.name === "Relight 预览").length;
+    const dropped = await context.removeStalePreviewLayers(fakeDoc);
+    // 当前会话正在用的那层（S.previewLayerId）必须保留，其余全删
+    const keepOwn = context.S.previewLayerId ? 1 : 0;
+    ok("stale preview layers are removed on adopt", candidates >= 2 && dropped === candidates - keepOwn,
+      "dropped=" + dropped + " candidates=" + candidates + " keepOwn=" + keepOwn);
+    const deletes = calls.batchPlay.filter((b) => b[0] && b[0]._obj === "delete" &&
+      b[0]._target && b[0]._target[0] && b[0]._target[0]._id >= 90001).length;
+    ok("the delete goes through batchPlay inside a modal", deletes >= 2, "deletes=" + deletes);
+  }
+
   console.log("\n[progress memory]");
   {
     // what the panel writes to disk must come back after a reload

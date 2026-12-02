@@ -8613,3 +8613,32 @@ renderInto()         →  同一套（+ cleanExtras 已并入 applySoftLight 的
 
 柔光内核本体（削顶压缩、局部对比、菲涅尔、高光叠加）、丁达尔、空气雾、投影、蒙版、
 法线读入与降噪、全部交互 —— 一行没改。
+
+---
+
+## 289. 3.64.1：重载面板时自动删掉上次留下的「Relight 预览」层
+
+### 问题
+
+`Relight 预览` 是临时图层，每次重载面板后它还留在文档里，越积越多（也会挡住背景）。
+
+### 改动
+
+新增 `removeStalePreviewLayers(d)`，在**接上新文档**时（首次载入 / 切换文档）执行：
+
+```
+扫描 d.layers → 名字正好是「Relight 预览」且 id ≠ 当前会话的预览层 → 批量删除（模态内）
+```
+
+- 只删**预览**层，`Relight 打光`（你应用出来的结果）不碰；
+- 删除失败逐个吞掉，不让它影响载入；
+- 日志记 `removed N stale preview layer(s)`；
+- 状态栏提示「已清理上次留下的 N 个预览图层」。
+
+### 测试
+
+新增 2 项判据：
+- `stale preview layers are removed on adopt`（保留当前会话那层，其余全删）；
+- `the delete goes through batchPlay inside a modal`。
+
+101 项全绿。

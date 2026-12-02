@@ -2434,6 +2434,13 @@ async function refreshSource(forceEstimate) {
   var hadDoc = !!S.docKey;
   S.bigDoc = (size.w * size.h) / 1e6 > BIG_DOC_MP;
   S.docKey = key;
+  if (!sameDoc) {
+    // 上一次会话留下的「Relight 预览」是临时图层：接上新文档时删掉
+    try {
+      var droppedStale = await removeStalePreviewLayers(d);
+      if (droppedStale) setStatus("已清理上次留下的 " + droppedStale + " 个预览图层", "ok");
+    } catch (eStale) {}
+  }
   if (!sameDoc && hadDoc) {
     // switching documents: nothing computed for the previous picture may be
     // reused (that is why 一键打光 used to claim "法线已有" on a fresh photo)
@@ -3012,7 +3019,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.64.0";
+var BUILD = "3.64.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3448,6 +3455,42 @@ async function renderInto(d, layer, label, force, cap) {
     layer.name = label;
   } catch (e) {
     /* renaming is cosmetic */
+  }
+}
+
+/**
+ * 重载面板后，上一次会话留下的「Relight 预览」图层还在文档里。
+ * 它是临时图层，应当在接上新文档时删掉（保留当前会话正在用的那一层）。
+ */
+async function removeStalePreviewLayers(d) {
+  try {
+    var ls = d && d.layers ? d.layers : [];
+    var stale = [];
+    for (var i = 0; i < ls.length; i++) {
+      if (!ls[i]) continue;
+      if (String(ls[i].name || "") !== "Relight 预览") continue;
+      if (ls[i].id === S.previewLayerId) continue;
+      stale.push(ls[i].id);
+    }
+    if (!stale.length) return 0;
+    await core.executeAsModal(
+      async function () {
+        for (var k = 0; k < stale.length; k++) {
+          try {
+            await bp(
+              [{ _obj: "delete", _target: [{ _ref: "layer", _id: stale[k] }], _options: { dialogOptions: "dontDisplay" } }],
+              {}
+            );
+          } catch (eOne) {}
+        }
+      },
+      { commandName: "Relight 清理旧预览层" }
+    );
+    previewLog("removed " + stale.length + " stale preview layer(s)");
+    return stale.length;
+  } catch (e) {
+    previewLog("stale preview cleanup failed: " + errText(e));
+    return 0;
   }
 }
 
