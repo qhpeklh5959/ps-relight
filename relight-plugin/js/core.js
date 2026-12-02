@@ -1622,6 +1622,13 @@
       var secAx = prep.sectorAxis;
       var secCos = prep.sectorCos;
       var secOut = prep.sectorCosOuter;
+      // 重打光语义：按**当前灯**照明（不是"相对原光的变化量"）。
+      // 差值模型下，"原光估计"会把本来就被照亮的面判成"无需再加光"，
+      // 于是灯转到右边右边也不亮。原光只留 15% 抵消，避免把已经很亮的地方再推亮。
+      // 恒等只看 az/el 是否一致（「对齐原光向」复制的就是这两个数）。
+      // 不能用 L·L0：L 带了景深分量、L0 没有，会差出一点。
+      var sameLight = Math.abs(numOr(prep.az, -999) - numOr(prep.az0, 999)) < 0.6 &&
+        Math.abs(numOr(prep.el, -999) - numOr(prep.el0, 999)) < 0.6;
       var lam = lampShade(sx, sy, w, h, px, py, aim, zL, prep.corePow, prep.softW, prep.spill, prep.coneCos, prep.coneOuterCos, prep.rim, prep.rimDir, prep.headZ, prep.L, secAx, secCos, secOut, prep.sectorGeo, prep.beamCone, prep.farDir, prep.aimU, prep.aimV, prep.headL || prep.L);
       // area normalisation: a narrow beam covers a small area, so the same light
       // piles up and everything got brighter as the cone narrowed. Normalise by
@@ -1689,14 +1696,19 @@
           var specInten = 0.40 + 0.75 * inten;
           spec = (pNew - pOld) * prepSpec * specAmp * fres * specInten;
         }
-        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * (lam[i] - lam0[i]);
+        var dnEff = lam[i] - 0.15 * lam0[i];
+        if (dnEff < 0) dnEff = 0;
+        // 恒等：目标光 == 原光（同灯、同朝向 1° 内）→ 不加任何光，
+        // 「对齐原光向 / 对比原图」仍然逐像素等于原图
+        if (sameLight) dnEff = 0;
+        var t = 5.0 * gain * inten * beamFocus * areaGain * distNorm * dnEff;
         // gentler shoulder: |u|^1.6 keeps the mid-tones long, so the terminator
         // is a gradient instead of a step
         var u = t / (1 + Math.abs(t));
         var ua = Math.abs(u);
         // 高光单独存一张图：柔光层对暗部本来就压得狠，暗衣服的褶皱反光会被吃掉。
         // 存出来在**合成之后**用 screen 叠加，黑布上的褶皱才能反光（黑位不动）。
-        if (spec > 0) specMap[i] = spec;
+        if (spec > 0 && !sameLight) specMap[i] = spec;
         var softLayer = 0.5 + 0.5 * (u < 0 ? -1 : 1) * Math.pow(ua, 2.2);
         // 环境光 dilutes the relight: more ambient = the new light competes with
         // an existing fill, so the change reads gentler. It scales the *change*
@@ -1764,7 +1776,7 @@
           b[lci] = 0.5 + 0.5 * Math.tanh((v2 - 0.5) * 2.4);
         }
       }
-      return { b: b, d: bDiffuse, s: specMap, w: w, h: h, flat: field.flat };
+      return { b: b, d: bDiffuse, s: specMap, neutral: sameLight, w: w, h: h, flat: field.flat };
     }
 
     var dirs = prep.softDirs || [prep.L];
@@ -1795,7 +1807,7 @@
       var v2 = b[lci] + hl * 1.4;
       b[lci] = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
     }
-    return { b: b, d: bDiffuse, s: specMap, w: w, h: h, flat: field.flat };
+    return { b: b, d: bDiffuse, s: specMap, neutral: false, w: w, h: h, flat: field.flat };
   }
 
   /**

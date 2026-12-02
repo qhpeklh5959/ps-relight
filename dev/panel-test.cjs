@@ -991,10 +991,23 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
     }
     const L1 = layerOf({ lightX: 0.15, lightY: 0.15 });
     const L2 = layerOf({ lightX: 0.85, lightY: 0.85 });
+    // 3.63 起照明按"当前灯"算（重打光语义），所以"挪灯"改变的是**明暗分布**
+    // 而不是整层幅度：判据改成亮侧重心移动
+    function litCentroid(L) {
+      let sx = 0, sy = 0, sw = 0;
+      for (let i = 0; i < L.length; i++) {
+        const v = L[i] - 0.5;
+        if (v <= 0.01) continue;
+        sx += (i % W18) * v; sy += Math.floor(i / W18) * v; sw += v;
+      }
+      return sw ? { x: sx / sw / W18, y: sy / sw / W18 } : { x: 0, y: 0 };
+    }
+    const c1 = litCentroid(L1), c2 = litCentroid(L2);
+    const moved = Math.abs(c1.x - c2.x) + Math.abs(c1.y - c2.y);
     let dsum = 0;
     for (let i = 0; i < L1.length; i++) dsum += Math.abs(L1[i] - L2[i]);
-    ok("moving the lamp changes the shading", dsum / L1.length > 0.01,
-      "mean |Δlayer| = " + (dsum / L1.length).toFixed(3));
+    ok("moving the lamp changes the shading", moved > 0.05,
+      "亮侧重心移动=" + moved.toFixed(3) + " mean|Δ|=" + (dsum / L1.length).toFixed(3));
 
     // 灯的景深必须改变"受光总量"（贴平面掠射 vs 远离正面）
     const grazing = probe({ headZ: -1 });
@@ -1206,6 +1219,12 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   context.S.params.intensity = 140;
   context.S.params.material = 0; // compare against the plain core render
   const beforeApply = calls.putPixels.length;
+  // 新语义：目标光 == 原光时画面必须不变（恒等）。所以要测"真的写入了变化"，
+  // 先把目标光挪开 40°。
+  context.S.params.az = (context.S.sourceAz + 40) % 360;
+  context.S.params.intensity = 220;      // 让"确实写入了变化"可测
+  context.S.params.ambient = 20;
+  context.renderPreview();
   registry.get("btn-apply").dispatch("click", {});
   await tick(120);
   // A single-layer document must NOT send mergeVisible: Photoshop 28 deadlocks
@@ -1335,6 +1354,10 @@ console.log("\n[slider audit]");
     }
     context.S.normals = realField;
     context.S.subject = realMask;
+    // 新语义：目标光 == 原光时画面本就"不用重打光"，只有影响光照的滑杆才动得起来。
+    // 审计前先把灯挪开 45°，模拟真实使用。
+    context.S.params.az = (context.S.sourceAz + 45) % 360;
+    context.S.params.el = Math.min(80, context.S.sourceEl + 10);
     const base = renderNow();
     const far = (sp) => {
       if (sp.key === "temp") return 3200;
