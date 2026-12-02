@@ -2180,10 +2180,17 @@ function renderSoftPreview() {
     var qprep = RL.prepare(coreParams(), qs.w, qs.h);
     var qfield = RL.fieldDownsample(field, qs.w);
     var qmap = RL.buildSoftLightMap(qfield, qprep);
-    return RL.applySoftLight(qs.data, qs.w, qs.h, qs.comps, qmap, qprep);
+    // 必须把"小图尺寸"带回去：packRGB 按 S.src 尺寸读会读到缓冲区外，出现条纹/黑块
+    return {
+      data: RL.applySoftLight(qs.data, qs.w, qs.h, qs.comps, qmap, qprep),
+      w: qs.w, h: qs.h, comps: qs.comps
+    };
   }
   var map = RL.buildSoftLightMap(RL.fieldDownsample(field, S.src.w), prep);
-  return RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
+  return {
+    data: RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep),
+    w: S.src.w, h: S.src.h, comps: S.src.comps
+  };
 }
 
 function normalFit(w, h) {
@@ -2202,16 +2209,17 @@ function previewFit(w, h) {
 function renderPreview() {
   if (!S.src) return;
   var t0 = Date.now();
-  var out;
+  var res;
   try {
     // 只剩一条渲染路径（3.47 删掉倍率模式后，其余分支都是死代码）
-    out = renderSoftPreview();
+    res = renderSoftPreview();
   } catch (e) {
     setStatus("预览失败：" + errText(e), "err");
     return;
   }
+  var out = res.data;
   S.lastSig = bufferSignature(out);
-  S.afterURL = PNG.dataURL(S.src.w, S.src.h, packRGB(out, S.src.comps), false);
+  S.afterURL = PNG.dataURL(res.w, res.h, packRGB(out, res.comps), false);
   S.lastRender = Date.now();
   S.lastMs = S.lastRender - t0;
   S.lastFullMs = S.lastMs;
@@ -3080,7 +3088,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.0";
+var BUILD = "3.67.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

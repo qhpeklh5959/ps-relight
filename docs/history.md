@@ -8881,3 +8881,39 @@ field = combineFields(depthField, normalField)   // 两个都有时
 
 `S.srcSmall` 在每次读取源图时多建一份 60% 副本（~0.4 MB@60MP 预览尺寸），
 内存可忽略；渲染路径完全不变，只是尺寸不同。
+
+---
+
+## 297. 3.67.1：拖动预览出现条纹 + 下半截黑 —— 打包尺寸用了大图
+
+### 现象
+
+拖动滑杆时预览变成"横向条纹 + 下半截纯黑"。
+
+### 原因
+
+3.67.0 的降采样快路径返回的是**小图缓冲**（60%），但 `renderPreview()` 仍按
+`S.src.w/h` 打包：
+
+```js
+S.afterURL = PNG.dataURL(S.src.w, S.src.h, packRGB(out, S.src.comps), false);
+// out 只有 60% 长 → packRGB 越界读到 0 → 条纹 + 黑块
+```
+
+### 修法
+
+`renderSoftPreview()` 返回 `{ data, w, h, comps }`，调用方按返回尺寸打包：
+
+```js
+var res = renderSoftPreview();
+S.afterURL = PNG.dataURL(res.w, res.h, packRGB(res.data, res.comps), false);
+```
+
+### 测试
+
+新增 2 项：
+
+- `the quick preview renders at the small size`（长度 = w·h·3）；
+- `the quick preview has no out-of-bounds zeros`（0 像素 < 1%）。
+
+105 项全绿。

@@ -1488,6 +1488,27 @@ console.log("\n[reset]");
     ok("reset restores the defaults", context.S.params.intensity !== 199, "intensity=" + context.S.params.intensity);
   }
 
+  console.log("\n[quick preview size]");
+  {
+    // 拖动时用降采样源渲染：返回的尺寸必须是"小图尺寸"，
+    // 否则 packRGB 按大图尺寸读会越界（条纹 + 下半截黑）
+    const Wq = 200, Hq = 300, SW = 120, SH = 180;
+    const img = new Uint8Array(Wq * Hq * 3).fill(90);
+    const small = new Uint8Array(SW * SH * 3).fill(90);
+    const nq = new Uint8Array(SW * SH * 3);
+    for (let i = 0; i < SW * SH; i++) { nq[i * 3] = 128; nq[i * 3 + 1] = 128; nq[i * 3 + 2] = 250; }
+    const fq = coreMod.fieldFromNormals(nq, SW, SH, 3);
+    const pq = coreMod.prepare({ az: 57, az0: 165, el: 31, el0: 72, intensity: 1.5, ambient: 0.1,
+      specular: 40, beamCone: 75, pointLight: true, coneDeg: 50, softGain: 0.8, structure: 50,
+      relief: 100, material: 0.6, subjectOnly: 0 }, SW, SH);
+    const outq = coreMod.applySoftLight(small, SW, SH, 3, coreMod.buildSoftLightMap(fq, pq), pq);
+    ok("the quick preview renders at the small size", outq.length === SW * SH * 3,
+      "len=" + outq.length + " expect=" + SW * SH * 3);
+    let zeros = 0;
+    for (let i = 0; i < outq.length; i++) if (outq[i] === 0) zeros++;
+    ok("the quick preview has no out-of-bounds zeros", zeros < outq.length * 0.01, "zeros=" + zeros);
+  }
+
   console.log("\n[normals + depth together]");
   {
     const W = 96, H = 96;
