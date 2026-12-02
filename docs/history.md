@@ -8577,3 +8577,39 @@ dnEff = max(0, lam − 0.15 × lam0)      // 原光只留 15% 抵消
 
 `core.js` 里 3.61 那套 `buildCleanLight/applyCleanLight/cleanExtras` 与倍率/材质路径
 已无人调用，下一轮删除（目标 ~3600 → ~1800 行），删后重跑 106 项 + 你的照片逐像素对比。
+
+---
+
+## 288. 3.64.0：清理死代码（core.js 3773 → 3136 行，删掉两条废弃渲染路径）
+
+### 删掉的东西
+
+| 被删 | 原因 |
+| --- | --- |
+| `buildCleanLight` / `applyCleanLight` / `cleanExtras` / `boxBlur1` | 3.61 那套"干净内核"，3.63 起不再调用 |
+| `renderNormalsPreview` / `renderRefPreview` / `renderMaterialPreview` / `renderDepthPreview` | 3.47 删掉倍率模式后就没入口了 |
+| `applyLightMap` / `buildLightMapFromNormals` / `buildLightMapFromShading` / `buildMaterialLightMap` | 倍率/材质分类路径的全部渲染函数 |
+| `render` / `renderFromLowRes` | 只服务于上面那条路径 |
+| `renderInto` 里 depth / ref / material 三条 fallback 分支 | 同上（永远走不到） |
+| 4 个只测倍率路径的测试块 | 测的功能已删 |
+
+### 现在只剩一条渲染路径
+
+```
+renderSoftPreview()  →  buildSoftLightMap + applySoftLight
+renderInto()         →  同一套（+ cleanExtras 已并入 applySoftLight 的高光）
+兜底                 →  renderSoftFallback（亮度估形状 → 柔光）
+```
+
+### 数字
+
+| | 前 | 后 |
+| --- | --- | --- |
+| `core.js` | 3773 行 | **3136 行** |
+| 测试 | 106 项 | **99 项**（删掉的 7 项只覆盖已删的倍率路径） |
+| integrity | 通过 | 通过 |
+
+### 没动的
+
+柔光内核本体（削顶压缩、局部对比、菲涅尔、高光叠加）、丁达尔、空气雾、投影、蒙版、
+法线读入与降噪、全部交互 —— 一行没改。

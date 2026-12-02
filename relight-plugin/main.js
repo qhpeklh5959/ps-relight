@@ -2153,43 +2153,6 @@ function updateDepthInfo() {
   if (dom.btnDepth) dom.btnDepth.textContent = "重新读取所选图层";
 }
 
-function renderMaterialPreview() {
-  var depth = S.depth;
-  var field;
-  var fw;
-  var fh;
-  if (depth) {
-    fw = depth.w;
-    fh = depth.h;
-    field = depthFieldAt(depth.data, fw, fh, S.params.relief / 100);
-  } else {
-    fw = S.src.w;
-    fh = S.src.h;
-    var lum = RL.luminance(S.src.data, fw, fh, S.src.comps);
-    field = RL.fieldFromLuminance(lum, fw, fh, RL.prepare(coreParams(), fw, fh));
-  }
-  var prep = RL.prepare(coreParams(), fw, fh);
-  var mats = effectiveMaterials(fw, fh, S.params.material / 100);
-  if (!mats || !mats.names || !mats.weights) {
-    // no classification yet: show the plain ratio instead of throwing
-    previewLog("preview: material maps missing → luminance path");
-    S.lastBranch = "ratio";
-    return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps,
-      RL.buildLightMapFromNormals(field, prep), prep);
-  }
-  var map = RL.buildMaterialLightMap(field, prep, mats);
-  var lo = 9, hi = 0, sum = 0;
-  for (var mi = 0; mi < map.m.length; mi++) {
-    var mv = map.m[mi];
-    if (mv < lo) lo = mv;
-    if (mv > hi) hi = mv;
-    sum += mv;
-  }
-  S.lastBranch = "material";
-  S.lastMapStats = lo.toFixed(2) + ".." + hi.toFixed(2) + " avg " + (sum / Math.max(1, map.m.length)).toFixed(2);
-  return RL.applyLightMap(S.src.data, fw, fh, S.src.comps, map, prep);
-}
-
 function renderSoftPreview() {
   // greyscale lighting layer from the normals, soft-light composited
   var prep = RL.prepare(coreParams(), S.src.w, S.src.h);
@@ -2206,36 +2169,6 @@ function renderSoftPreview() {
   return RL.applySoftLight(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
 }
 
-function renderNormalsPreview() {
-  var f = RL.fieldDownsample(S.normals, PREVIEW_MAX_W * 2);
-  var prep = RL.prepare(coreParams(), f.w, f.h);
-  var map = RL.buildLightMapFromNormals(f, prep);
-  S.lastBranch = "normals";
-  return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
-}
-
-function renderRefPreview() {
-  // borrow only the light of the reference: original pixels x new/old shading
-  var lum = RL.luminance(S.src.data, S.src.w, S.src.h, S.src.comps);
-  var prep = RL.prepare(coreParams(), S.src.w, S.src.h);
-  var map = RL.buildLightMapFromShading(lum, S.ref.data, S.src.w, S.src.h, prep);
-  return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
-}
-
-function renderDepthPreview() {
-  var depth = S.depth;
-  var field = depthFieldAt(depth.data, depth.w, depth.h, S.params.relief / 100);
-  var prep = RL.prepare(coreParams(), depth.w, depth.h);
-  var map = RL.buildLightMapFromNormals(field, prep);
-  return RL.applyLightMap(S.src.data, S.src.w, S.src.h, S.src.comps, map, prep);
-}
-
-/* ------------------------------------------------------------------ *
- * preview
- * ------------------------------------------------------------------ */
-
-/** Resolution for normal/depth maps: much higher than the preview, so shading
- *  edges follow the geometry instead of a 520 px lattice. */
 function normalFit(w, h) {
   var s = Math.min(1, NORMALS_MAX / Math.max(w, h));
   return { w: Math.max(32, Math.round(w * s)), h: Math.max(32, Math.round(h * s)) };
@@ -2254,11 +2187,8 @@ function renderPreview() {
   var t0 = Date.now();
   var out;
   try {
-    if (S.softMode) out = renderSoftPreview();
-    else if (S.ref) out = renderRefPreview();
-    else if (S.normals) out = renderNormalsPreview();
-    else if (S.params.material > 0) out = renderMaterialPreview();
-    else out = S.depth ? renderDepthPreview() : RL.render(S.src.data, S.src.w, S.src.h, S.src.comps, coreParams());
+    // 只剩一条渲染路径（3.47 删掉倍率模式后，其余分支都是死代码）
+    out = renderSoftPreview();
   } catch (e) {
     setStatus("预览失败：" + errText(e), "err");
     return;
@@ -3082,7 +3012,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.63.0";
+var BUILD = "3.64.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3417,81 +3347,9 @@ async function renderInto(d, layer, label, force, cap) {
       RL.buildSoftLightMap(downsampleCached(sField, lw), sPrep), sPrep);
   }
 
-  if (!out && S.depth && S.depthLayerId) {
-    // depth path: the shading comes from the depth layer, so it only
-    // needs to be read at the light-map resolution
-    try {
-      var dres = await imaging.getPixels({
-        documentID: d.id,
-        layerID: S.depthLayerId,
-        targetSize: { width: lw, height: lh },
-        componentSize: 8,
-        colorSpace: "RGB"
-      });
-      var ddat = dres.imageData;
-      var dcomps = ddat.components || 3;
-      var dbytes = await imageBytes(ddat);
-      var gray = grayFromPixels(dbytes, ddat.width, ddat.height, dcomps);
-      if (S.depthInvert) {
-        for (var gi = 0; gi < gray.length; gi++) gray[gi] = 255 - gray[gi];
-      }
-      depthLow = { w: ddat.width, h: ddat.height, data: gray };
-      var field = depthFieldAt(gray, ddat.width, ddat.height, S.params.relief / 100);
-      var dprep = RL.prepare(coreParams(), ddat.width, ddat.height);
-      if (S.params.material <= 0) {
-        out = RL.applyLightMap(src, w, h, comps, RL.buildLightMapFromNormals(field, dprep), dprep);
-      }
-    } catch (de) {
-      out = null;
-    }
-  }
-  if (!out && S.ref && S.refLayerId) {
-    try {
-      var rres = await imaging.getPixels({
-        documentID: d.id,
-        layerID: S.refLayerId,
-        targetSize: { width: lw, height: lh },
-        componentSize: 8,
-        colorSpace: "RGB"
-      });
-      var ridata = rres.imageData;
-      var rcomps = ridata.components || 3;
-      var rbytes = await imageBytes(ridata);
-      var refLow = grayFromPixels(rbytes, ridata.width, ridata.height, rcomps);
-      var lowRef = shadingAtMapSize(src, w, h, comps, lw, lh);
-      var refPrep = RL.prepare(coreParams(), lw, lh);
-      out = RL.applyLightMap(
-        src,
-        w,
-        h,
-        comps,
-        RL.buildLightMapFromShading(lowRef, refLow, lw, lh, refPrep),
-        refPrep
-      );
-    } catch (re) {
-      out = null;
-    }
-  }
-  if (!out && S.params.material > 0) {
-    var matPrep = RL.prepare(coreParams(), lw, lh);
-    var mats = effectiveMaterials(lw, lh, S.params.material / 100);
-    // effectiveMaterials returns null until a classification exists; passing it
-    // to buildMaterialLightMap threw, which killed the whole canvas preview and
-    // left an empty layer behind. Fall through to the plain ratio path instead.
-    if (mats && mats.names && mats.weights) {
-      var low2 = shadingAtMapSize(src, w, h, comps, lw, lh);
-      var mfield = depthLow
-        ? depthFieldAt(depthLow.data, depthLow.w, depthLow.h, S.params.relief / 100)
-        : RL.fieldFromLuminance(low2, lw, lh, matPrep);
-      out = RL.applyLightMap(src, w, h, comps, RL.buildMaterialLightMap(mfield, matPrep, mats), matPrep);
-      S.lastBranch = "material";
-    } else {
-      previewLog("material maps missing → plain ratio path");
-    }
-  }
   if (!out) {
-    var low = shadingAtMapSize(src, w, h, comps, lw, lh);
-    out = RL.renderFromLowRes(src, w, h, comps, low, lw, lh, coreParams());
+    // 兜底：仍然用柔光，不再走已删除的倍率路径
+    out = RL.renderSoftFallback(src, w, h, comps, coreParams());
   }
 
   // did the render actually change anything? "nothing shows on the canvas" is
@@ -4205,7 +4063,7 @@ async function savePreview() {
     var idata = res.imageData;
     var comps = idata.components || (idata.hasAlpha ? 4 : 3);
     var px = await imageBytes(idata);
-    var out = RL.render(px, idata.width, idata.height, comps, coreParams());
+    var out = RL.renderSoftFallback(px, idata.width, idata.height, comps, coreParams());
     var bytes = PNG.encode(idata.width, idata.height, packRGB(out, comps), false);
     var ab = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
 

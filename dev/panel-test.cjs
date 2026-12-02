@@ -748,40 +748,6 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   }
 
   // 倍率路径必须真的照着主体打光（maskAt 曾经传错变量，效果落在画面外）
-  {
-    const W12 = 120, H12 = 120;
-    const img12 = new Uint8Array(W12 * H12 * 3);
-    for (let y = 0; y < H12; y++) for (let x = 0; x < W12; x++) {
-      const v = Math.round(40 + 190 * (x / W12));
-      const i = (y * W12 + x) * 3;
-      img12[i] = v; img12[i + 1] = v; img12[i + 2] = v;
-    }
-    const mw12 = 32, mh12 = 32, data12 = new Float32Array(mw12 * mh12);
-    for (let y = 0; y < mh12; y++) for (let x = 0; x < mw12; x++) {
-      const dx = (x / mw12 - 0.42) / 0.22, dy = (y / mh12 - 0.55) / 0.35;
-      data12[y * mw12 + x] = Math.sqrt(dx * dx + dy * dy) < 1 ? 1 : 0;
-    }
-    const prep12 = coreMod.prepare({
-      az: 200, el: 20, az0: 40, el0: 20, intensity: 1.5, ambient: 0.35, structure: 50,
-      relief: 120, specular: 30, rim: 0, temp: 5600, tint: 0, exposure: 0, softOpacity: 0.8,
-      pointLight: true, coneDeg: 50, beamCone: 60, lightX: 0.4, lightY: 0.15,
-      beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0, maskFeather: 35, subjectOnly: 1,
-      subjectMask: { w: mw12, h: mh12, data: data12 }
-    }, W12, H12);
-    const out12 = coreMod.applyLightMap(img12, W12, H12, 3,
-      coreMod.buildLightMap(coreMod.luminance(img12, W12, H12, 3), W12, H12, prep12), prep12);
-    let inS = 0, inN = 0, outS = 0, outN = 0;
-    for (let y = 0; y < H12; y++) for (let x = 0; x < W12; x++) {
-      const gx = Math.round((x / W12) * (mw12 - 1)), gy = Math.round((y / H12) * (mh12 - 1));
-      const i = (y * W12 + x) * 3;
-      const d = Math.abs(out12[i] - img12[i]);
-      if (data12[gy * mw12 + gx] > 0.5) { inS += d; inN++; } else { outS += d; outN++; }
-    }
-    ok("the ratio path lights the subject, not the background",
-      inS / Math.max(1, inN) > outS / Math.max(1, outN) * 5 && inS / Math.max(1, inN) > 3,
-      "inside=" + (inS / inN).toFixed(1) + " outside=" + (outS / outN).toFixed(1));
-  }
-
   // 强度拉满必须真的更亮（只靠柔光的上限顶住了）
   {
     const W13 = 80, H13 = 80;
@@ -846,31 +812,6 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   }
 
   // 倍率模式必须跟着光源位置走（原来只认角度）
-  {
-    const W15 = 120, H15 = 120;
-    const img15 = new Uint8Array(W15 * H15 * 3);
-    for (let y = 0; y < H15; y++) for (let x = 0; x < W15; x++) {
-      const v = Math.round(30 + 200 * (0.5 + 0.5 * Math.sin(x / 9) * Math.cos(y / 11)));
-      const i = (y * W15 + x) * 3;
-      img15[i] = v; img15[i + 1] = v; img15[i + 2] = v;
-    }
-    function render15(lx, ly) {
-      const prep = coreMod.prepare({
-        az: 315, el: 25, az0: 44, el0: 25, intensity: 1.5, ambient: 0.35, structure: 50,
-        relief: 120, specular: 30, rim: 0, headZ: 0, temp: 5600, tint: 0, exposure: 0,
-        softOpacity: 0.8, pointLight: true, coneDeg: 50, beamCone: 60, lightX: lx, lightY: ly,
-        lightX0: 0.2, lightY0: 0.1, beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0
-      }, W15, H15);
-      return coreMod.applyLightMap(img15, W15, H15, 3,
-        coreMod.buildLightMap(coreMod.luminance(img15, W15, H15, 3), W15, H15, prep), prep);
-    }
-    const near = render15(0.2, 0.1), far = render15(0.85, 0.85);
-    let d = 0;
-    for (let i = 0; i < near.length; i += 3) d += Math.abs(near[i] - far[i]);
-    ok("the ratio path follows the lamp position", d / (near.length / 3) > 2,
-      "meanΔ=" + (d / (near.length / 3)).toFixed(2));
-  }
-
   // 色温只染受光面
   {
     const W16 = 120, H16 = 120;
@@ -909,51 +850,6 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   }
 
   // 材质倍率（默认 倍率 模式走这里）必须跟着角度和位置变，且同光时严格不变
-  {
-    const W17 = 100, H17 = 100;
-    const img17 = new Uint8Array(W17 * H17 * 3);
-    for (let y = 0; y < H17; y++) for (let x = 0; x < W17; x++) {
-      const v = Math.round(40 + 180 * (0.5 + 0.5 * Math.sin(x / 7) * Math.cos(y / 9)));
-      const i = (y * W17 + x) * 3;
-      img17[i] = v; img17[i + 1] = v; img17[i + 2] = v;
-    }
-    const sx17 = new Float32Array(W17 * H17), sy17 = new Float32Array(W17 * H17);
-    for (let y = 0; y < H17; y++) for (let x = 0; x < W17; x++) {
-      const nx = (x / W17 - 0.5) * 2, ny = (y / H17 - 0.5) * 2, r2 = nx * nx + ny * ny, i = y * W17 + x;
-      if (r2 < 0.95) { const z = Math.sqrt(1 - r2); sx17[i] = nx / z; sy17[i] = ny / z; }
-    }
-    const f17 = { w: W17, h: H17, sx: sx17, sy: sy17, flat: false };
-    const mats17 = () => ({
-      names: ["other"], count: 1, tensor: null,
-      weights: [new Float32Array(W17 * H17).fill(1)]
-    });
-    function run17(over) {
-      const params = Object.assign({
-        az: 315, el: 22, az0: 315, el0: 22, intensity: 1, ambient: 0.35, structure: 50,
-        relief: 100, specular: 45, rim: 0, headZ: 0, temp: 5600, tint: 0, exposure: 0,
-        softOpacity: 0.8, pointLight: true, coneDeg: 50, beamCone: 60, lightX: 0.2, lightY: 0.1,
-        lightX0: 0.2, lightY0: 0.1, beamCount: 4, tyndall: 0, hazeDepth: 0, shadow: 0, material: 80
-      }, over);
-      const prep = coreMod.prepare(params, W17, H17);
-      const field = coreMod.fieldFromLuminance(coreMod.luminance(img17, W17, H17, 3), W17, H17, prep);
-      return coreMod.applyLightMap(img17, W17, H17, 3, coreMod.buildMaterialLightMap(field, prep, mats17()), prep);
-    }
-    function md(x, y) {
-      let d = 0;
-      for (let i = 0; i < x.length; i += 3) d += Math.abs(x[i] - y[i]);
-      return d / (x.length / 3);
-    }
-    const base17 = run17({});
-    ok("the material ratio path is identity for the same light", md(base17, img17) < 0.5,
-      "meanΔ=" + md(base17, img17).toFixed(2));
-    ok("the material ratio path reacts to the head angle", md(base17, run17({ az: 135 })) > 2,
-      "meanΔ=" + md(base17, run17({ az: 135 })).toFixed(2));
-    ok("the material ratio path reacts to the lamp position", md(base17, run17({ lightX: 0.8, lightY: 0.9 })) > 2,
-      "meanΔ=" + md(base17, run17({ lightX: 0.8, lightY: 0.9 })).toFixed(2));
-    ok("intensity works in the ratio path too", md(run17({ intensity: 1 }), run17({ intensity: 4 })) > 2,
-      "meanΔ=" + md(run17({ intensity: 1 }), run17({ intensity: 4 })).toFixed(2));
-  }
-
   // 两个控件各管一件事：位置决定受光面朝向/亮部位置，扇形决定光往哪儿打
   {
     const W18 = 160, H18 = 120;
@@ -1063,39 +959,6 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   }
 
   // 光照图尺寸 ≠ 源图尺寸时，蒙版必须仍然落在正确位置
-  {
-    const SW = 400, SH = 200, MW = 100, MH = 50;
-    const MDW = 64, MDH = 32;
-    const md = new Float32Array(MDW * MDH);
-    for (let y = 0; y < MDH; y++) for (let x = 0; x < MDW; x++) md[y * MDW + x] = x >= MDW / 2 ? 1 : 0;
-    const img = new Uint8Array(SW * SH * 3).fill(120);
-    const sxm = new Float32Array(MW * MH), sym = new Float32Array(MW * MH);
-    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      const nx = (x / MW - 0.5) * 2, ny = (y / MH - 0.5) * 2, i = y * MW + x;
-      sxm[i] = nx * 0.7; sym[i] = ny * 0.7;
-    }
-    const params = {
-      az: 54, el: 64, az0: 353, el0: 64, intensity: 3, ambient: 0.5, structure: 50, relief: 100,
-      specular: 45, rim: 0, headZ: -0.5, temp: 5600, tint: 0, exposure: 0, softOpacity: 0.75,
-      pointLight: true, coneDeg: 80, beamCone: 105, lightX: 0.5, lightY: 0.5, lightX0: 0.2,
-      lightY0: 0.2, beamCount: 3, tyndall: 0, hazeDepth: 0, shadow: 0, subjectOnly: 1,
-      maskFeather: 0, subjectMask: { w: MDW, h: MDH, data: md }
-    };
-    const mapAtMapRes = coreMod.buildLightMapFromNormals(
-      { w: MW, h: MH, sx: sxm, sy: sym, flat: false }, coreMod.prepare(params, MW, MH));
-    const prep = coreMod.prepare(params, MW, MH);
-    const out = coreMod.applyLightMap(img, SW, SH, 3, mapAtMapRes, prep);
-    let l = 0, ln = 0, r = 0, rn = 0;
-    for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) {
-      const i = (y * SW + x) * 3;
-      const d = Math.abs(out[i] - img[i]);
-      if (x < SW / 2) { l += d; ln++; } else { r += d; rn++; }
-    }
-    ok("the subject mask lands correctly when the light map is smaller",
-      l / Math.max(1, ln) < 0.5 && r / Math.max(1, rn) > 5,
-      "outside=" + (l / ln).toFixed(2) + " inside=" + (r / rn).toFixed(1));
-  }
-
   // 降采样只对法线场有效；深度/灰度场必须原样返回（否则画布渲染抛错，留下空图层）
   {
     const depthLike = { w: 10, h: 10, data: new Uint8Array(100) };
@@ -1256,7 +1119,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
         // 3.62 起回到柔光内核（+ 合成后高光）：契约仍是"应用与预览同一套核心函数"
         return RL.applySoftLight(src, W, H, 3, RL.buildSoftLightMap(field, prep), prep);
       })()
-    : RL.render(makeImage(W, H, 0), W, H, 3, params);
+    : RL.renderSoftFallback(makeImage(W, H, 0), W, H, 3, params);
 
   let mismatch = 0;
   let first = -1;
@@ -1408,7 +1271,7 @@ console.log("\n[reset]");
   ok("align copies the current light into the source", context.S.sourceAz === 123 && context.S.sourceEl === 27,
      context.S.sourceAz + "/" + context.S.sourceEl);
   const RLalign = require(path.join(ROOT, "js", "core.js"));
-  const idOut = RLalign.render(makeImage(W, H, 0), W, H, 3, {
+  const idOut = RLalign.renderSoftFallback(makeImage(W, H, 0), W, H, 3, {
     az: 123, el: 27, az0: 123, el0: 27, intensity: 1, ambient: 0.35, structure: 50, relief: 100,
     specular: 0, temp: 5600, tint: 0, exposure: 0
   });
