@@ -2845,12 +2845,20 @@ async function adoptDocumentAssets(force) {
     var target = null;
     try {
       var all = d.layers || [];
-      for (var j = 0; j < all.length; j++) {
-        var nm = String((all[j] && all[j].name) || "");
-        // 法线图 / 深度图都要能认出来（神经滤镜导出的层常叫「深度图」）
-        if (/法线|normal|nrm|深度|depth|disp|disparity|高度|height/i.test(nm)) {
-          target = all[j];
-          break;
+      var mapName = /法线|normal|nrm|深度|depth|disp|disparity|高度|height/i;
+      // 优先用"当前选中的那一层"：你刚放进来一张深度图时，选中的就是它，
+      // 不该被列表里更靠前的旧法线图抢走
+      try {
+        var act = d.activeLayers && d.activeLayers[0];
+        if (act && mapName.test(String(act.name || ""))) target = act;
+      } catch (eAct) {}
+      if (!target) {
+        for (var j = 0; j < all.length; j++) {
+          var nm = String((all[j] && all[j].name) || "");
+          if (mapName.test(nm)) {
+            target = all[j];
+            break;
+          }
         }
       }
       if (!target && all.length > 1) {
@@ -3030,7 +3038,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.64.4";
+var BUILD = "3.64.5";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
