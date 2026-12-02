@@ -3014,13 +3014,23 @@ function looksLikeNormalDocument(d) {
       total++;
       if (b > r + 20 && b > g + 20) bluish++;
     }
-    return total > 0 && bluish / total > 0.45;
+    // 法线图的特征不只是"偏蓝"，还有：红/绿在中间值附近（不是 0），蓝很亮。
+    // 夜景照片同样"偏蓝"，但红绿往往很低 —— 以前就会把照片误判成法线图。
+    var rgMid = 0;
+    for (var k = 0; k < S.src.w * S.src.h; k += step) {
+      var q2 = k * S.src.comps;
+      var r2 = S.src.data[q2];
+      var g2 = S.src.data[q2 + 1];
+      if (r2 > 40 && g2 > 40 && r2 < 220 && g2 < 220) rgMid++;
+    }
+    var rgRatio = total > 0 ? rgMid / total : 0;
+    return total > 0 && bluish / total > 0.6 && rgRatio > 0.5;
   } catch (e) {
     return false;
   }
 }
 
-var BUILD = "3.64.3";
+var BUILD = "3.64.4";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3418,7 +3428,19 @@ async function renderInto(d, layer, label, force, cap) {
       " subjOnly=" + Math.round(S.params.subjectOnly) +
       " mask=" + (S.subject ? Math.round((S.subject.coverage || 0) * 100) + "%" : "none") +
       " normals=" + (S.normals ? 1 : 0) + " depth=" + (S.depth ? 1 : 0) +
-      " mat=" + Math.round(S.params.material)
+      " mat=" + Math.round(S.params.material) +
+      // 复现问题需要的其它滑杆，一行打全
+      " el=" + Math.round(S.params.el) +
+      " cone=" + Math.round(S.params.beamCone) +
+      " range=" + Math.round(S.params.coneDeg) +
+      " amb=" + Math.round(S.params.ambient) +
+      " spec=" + Math.round(S.params.specular) +
+      " struct=" + Math.round(S.params.structure) +
+      " relief=" + Math.round(S.params.relief) +
+      " haze=" + Math.round(S.params.hazeDepth) +
+      " tyn=" + Math.round(S.params.tyndall) +
+      " shadow=" + Math.round(S.params.shadow) +
+      " exp=" + (S.params.exposure || 0).toFixed(2)
   );
   traceMark("apply:render-done " + w + "x" + h);
   var opts = {
