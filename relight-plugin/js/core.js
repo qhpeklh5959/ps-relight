@@ -1197,8 +1197,12 @@
    */
   /** Soft-edged copy of a binary subject mask (the light must not stop dead). */
   function featherMask(mask, amount) {
-    if (!mask || !(amount > 0.001)) return mask;
-    var r = Math.max(2, Math.round(amount * 0.035 * Math.min(mask.w, mask.h)));
+    // 即使"边缘羽化"拉到 0，也留一点最小羽化：硬边蒙版会在画面里留下
+    // 一条笔直的明暗边界（看起来像"不自然的边缘/接缝"）。
+    var minFeather = 0.012;
+    var amt = Math.max(minFeather, amount > 0.001 ? amount : 0);
+    if (!mask) return mask;
+    var r = Math.max(2, Math.round(amt * 0.035 * Math.min(mask.w, mask.h)));
     // Erode before blurring: a plain blur leaks the effect *outside* the
     // silhouette, which shows up as a pale halo tracing the subject's outline
     // (the "轮廓" artifact at the top-left).
