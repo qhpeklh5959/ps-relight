@@ -1761,9 +1761,25 @@ function placeMaskInFrame(mask, bounds, doc) {
   var bw = Math.abs(bounds.right - bounds.left);
   var bh = Math.abs(bounds.bottom - bounds.top);
   if (!bw || !bh) return mask;
-  // 已经是整幅（误差 1%）就不动
+  // `imaging.getLayerMask` 返回的蒙版**已经是画幅坐标**（尺寸≈文档），
+  // 这种情况绝不能再按图层 bounds 变换一次 —— 那会把 33% 的蒙版压成 7%。
   if (Math.abs(bw - doc.w) <= Math.max(2, doc.w * 0.01) &&
       Math.abs(bh - doc.h) <= Math.max(2, doc.h * 0.01)) return mask;
+  var maskLooksFrameSpace =
+    Math.abs(mask.w - doc.w) <= Math.max(2, doc.w * 0.02) &&
+    Math.abs(mask.h - doc.h) <= Math.max(2, doc.h * 0.02);
+  if (maskLooksFrameSpace) {
+    previewLog("mask already in frame space (" + mask.w + "x" + mask.h + "), no placement needed");
+    return mask;
+  }
+  // 蒙版尺寸和图层 bounds 接近 → 它才是"图层自己的蒙版"，需要放回画幅
+  var maskLooksLayerSpace =
+    Math.abs(mask.w - bw) <= Math.max(2, bw * 0.05) &&
+    Math.abs(mask.h - bh) <= Math.max(2, bh * 0.05);
+  if (!maskLooksLayerSpace) {
+    previewLog("mask " + mask.w + "x" + mask.h + " matches neither frame nor layer bounds " + bw + "x" + bh + " — using as-is");
+    return mask;
+  }
   var out = new Float32Array(doc.w * doc.h);
   for (var y = 0; y < doc.h; y++) {
     var ly = doc.h <= 1 ? 0 : y / (doc.h - 1);
@@ -3271,7 +3287,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.69.3";
+var BUILD = "3.69.4";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
