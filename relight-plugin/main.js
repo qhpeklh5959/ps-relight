@@ -2929,22 +2929,25 @@ function partialVisibleLayers(d) {
  */
 async function layerHasMask(d, layer) {
   if (!layer) return false;
-  if (layer.mask) return true;                 // 老路径：属性可用就直接用
+  if (layer.mask) return true;          // 属性可用就用，最省事
+  // 不向 PS 发 "get layerMask"：图层没有蒙版时它会弹「命令"获取"当前不可用」的模态窗，
+  // 把整个界面卡住。改成直接试读蒙版像素（imaging.getLayerMask），读不到就是没有。
+  if (!imaging.getLayerMask) return false;
   try {
-    var res = await bp(
-      [{
-        _obj: "get",
-        _target: [{ _ref: "layer", _id: layer.id }, { _ref: "layerMask" }],
-        _options: { dialogOptions: "dontDisplay" }
-      }],
-      {}
-    );
-    if (!res || !res[0]) return false;
-    if (res[0].hasUserMask === true) return true;
-    if (res[0]._obj === "layerMask") return true;
-    return false;
+    var res = await imaging.getLayerMask({
+      documentID: d.id,
+      layerID: layer.id,
+      targetSize: { width: 32, height: 32 },
+      componentSize: 8,
+      colorSpace: "RGB"
+    });
+    if (!res || !res.imageData) return false;
+    try {
+      if (res.imageData.dispose) res.imageData.dispose();
+    } catch (eD) {}
+    return true;
   } catch (e) {
-    return false;                              // 没有蒙版时这里会抛
+    return false;
   }
 }
 
@@ -3198,7 +3201,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.8";
+var BUILD = "3.67.9";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

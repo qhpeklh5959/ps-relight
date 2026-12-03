@@ -9131,3 +9131,34 @@ adopt: result normals=4096x2731 depth=0 content=… frame=9504x6336
 用 ExtendScript 把「背景」和「Relight 法线」分别导出成 PNG 想做互相关算偏移，
 导出的法线图是**整幅常量 127**（std=0），说明我的导出脚本（先填底色再删图层）
 把内容洗掉了 —— 那次测量无效，不能作为结论。
+
+---
+
+## 305. 3.67.9：点「重接」弹「命令"获取"当前不可用」——是我上一版加的 batchPlay
+
+### 事故
+
+3.67.6 为了让"带蒙版的图层 1"能被认出来，我加了：
+
+```js
+await bp([{ _obj: "get", _target: [{_ref:"layer", _id}, {_ref:"layerMask"}] }], {});
+```
+
+图层**没有**蒙版时，PS 对这个 `get` 直接弹**模态错误窗**（「命令"获取"当前不可用」），
+整个界面卡住 —— 这是 AGENTS 第九节里明确写过的"不可用描述符"。
+我没遵守自己的记录。
+
+### 修法
+
+`layerHasMask()` 不再向 PS 发命令，改成**试读蒙版像素**：
+
+```js
+var res = await imaging.getLayerMask({ documentID, layerID, targetSize: 32x32, ... });
+return !!res && !!res.imageData;      // 读不到 = 没有蒙版（抛错就 catch）
+```
+
+- Imaging API 失败只抛 JS 异常，**不会弹窗**；
+- 顺带读 32×32，成本可忽略；
+- `layer.mask` 可用时仍然直接返回，不发任何调用。
+
+106 项全绿。
