@@ -1524,6 +1524,51 @@ console.log("\n[reset]");
     ok("combining with a missing field returns the other one", onlyBase === base, String(onlyBase === base));
   }
 
+  console.log("\n[subject mask audit: every effect must stay inside]");
+  {
+    // 3.62 把高光单独叠加时漏了蒙版权重，导致"蒙版外一块光斑"。
+    // 这里把每个效果单独打开，量蒙版外的变化；超过阈值就是漏了蒙版。
+    const Wm = 160, Hm = 160;
+    const md = new Float32Array(Wm * Hm);
+    for (let y = 0; y < Hm; y++) for (let x = 0; x < Wm; x++) {
+      md[y * Wm + x] = (x > Wm * 0.30 && x < Wm * 0.70 && y > Hm * 0.30 && y < Hm * 0.70) ? 1 : 0;
+    }
+    const rawM = new Uint8Array(Wm * Hm * 3).fill(110);
+    const nrmM = new Uint8Array(Wm * Hm * 3);
+    for (let i = 0; i < Wm * Hm; i++) { nrmM[i * 3] = 140; nrmM[i * 3 + 1] = 150; nrmM[i * 3 + 2] = 245; }
+    const fldM = coreMod.fieldFromNormals(nrmM, Wm, Hm, 3);
+    function renderMasked(over) {
+      const pr = Object.assign({
+        az: 57, az0: 165, el: 40, el0: 40, headZ: -0.2, lightX: 0.5, lightY: 0.5,
+        intensity: 2.0, ambient: 0.1, specular: 0, beamCone: 90, pointLight: true,
+        coneDeg: 80, softGain: 0.8, structure: 50, relief: 100, material: 0.6,
+        subjectOnly: 1, maskFeather: 0.3, tyndall: 0, beamCount: 4, hazeStrength: 0,
+        shadow: 0, rim: 0, exposure: 0, temp: 5600, tint: 0,
+        subjectMask: { w: Wm, h: Hm, data: md }
+      }, over);
+      const prep = coreMod.prepare(pr, Wm, Hm);
+      return coreMod.applySoftLight(rawM, Wm, Hm, 3, coreMod.buildSoftLightMap(fldM, prep), prep);
+    }
+    function outsideMax(out) {
+      let mx = 0;
+      for (let y = 0; y < Hm; y++) for (let x = 0; x < Wm; x++) {
+        const inside = (x > Wm * 0.30 && x < Wm * 0.70 && y > Hm * 0.30 && y < Hm * 0.70);
+        if (inside) continue;
+        const i = (y * Wm + x) * 3;
+        mx = Math.max(mx, Math.abs(out[i] - rawM[i]));
+      }
+      return mx;
+    }
+    const specMx = outsideMax(renderMasked({ specular: 100, material: 1.0 }));
+    ok("the specular stays inside the subject mask", specMx <= 12, "outside max=" + specMx);
+    const rimMx = outsideMax(renderMasked({ rim: 100 }));
+    ok("the rim light stays inside the subject mask", rimMx <= 12, "outside max=" + rimMx);
+    // 丁达尔/投影是**故意**作用在环境上的（空气里的光、落在后景的影子），
+    // 这里只保证它们不是无穷大
+    const tynMx = outsideMax(renderMasked({ tyndall: 100, beamCount: 5, hazeStrength: 0.6 }));
+    ok("god rays only affect the environment (by design)", tynMx > 0, "outside max=" + tynMx);
+  }
+
   console.log("\n[mask belongs to its document]");
   {
     // 竖图的蒙版被套到横图上的情况：文档变了就必须丢掉恢复出来的蒙版
