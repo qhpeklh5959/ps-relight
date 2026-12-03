@@ -29,9 +29,9 @@ console.log("[decisions]");
 ok("mask is probed by selecting layers one by one",
    /Relight 试选图层/.test(main) && /layerHasMask\(d, cand\)/.test(main));
 
-// D2. 试选后必须恢复用户原来的选中图层
-ok("the user's original layer selection is restored",
-   /Relight 恢复选中/.test(main));
+// D2. 试选后**不要**把选中还原到上一层（否则之后读蒙版读的是法线层 → mask=none）
+ok("the layer selection is left on the mask layer (not restored)",
+   !/Relight 恢复选中/.test(main) && /adopt: mask found=/.test(main));
 
 // D3. 蒙版坐标系：只在"蒙版尺寸≈图层 bounds"时才按 bounds 变换
 ok("placeMaskInFrame refuses to transform frame-space masks",

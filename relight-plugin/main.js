@@ -3077,16 +3077,9 @@ async function adoptDocumentAssets(force) {
         await useSelectionAsSubject();
         if (S.subject) didSomething = true;
       }
-      // 恢复用户原来的选中图层（探测不该改变他的选择）
-      if (savedSel) {
-        var back = savedSel;
-        try {
-          await core.executeAsModal(
-            async function () { d.activeLayers = [back]; },
-            { commandName: "Relight 恢复选中" }
-          );
-        } catch (eBack) {}
-      }
+      // 不要恢复"原来的选中"：它还回去的那一层往往是「Relight 法线」，
+      // 于是随后手动/自动读蒙版读的是法线层 → mask=none → 光斑 + 边缘。
+      // 保持"带蒙版的图层"处于选中状态，手动「读蒙版」才读得到。
       previewLog("adopt: mask found=" + (found ? found.name : "none"));
     } catch (eMask) {}
   }
@@ -3291,7 +3284,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.70.5";
+var BUILD = "3.70.6";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
