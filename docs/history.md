@@ -9500,3 +9500,44 @@ spec *= cBoost
 并记录反例：3.69.3 覆盖率 33%→7%、`meanΔ=0.32`、表现为"受光面偏走"。
 
 108 项全绿。
+
+---
+
+## 316. 3.71.0：清理死代码（core −133 行、main −216 行，行为零变化）
+
+### 方法（谨慎）
+
+1. 用正则找出"定义但全仓库零引用"的函数；
+2. **逐个**核对定义周边（含注释块），只用唯一字符串/精确区间删除；
+3. 每批删完立刻跑 `node dev/integrity.cjs` + `node dev/panel-test.cjs`；
+4. 任何一条变红就恢复（本轮 `clearRef` 就是这样被恢复的）。
+
+### 删掉的
+
+**core.js（5 个函数，−133 行）**
+
+| 函数 | 说明 |
+| --- | --- |
+| `blurBase` / `buildBase` | 早期"基图层"方案的残留 |
+| `focusMask` | 结构遮罩残留 |
+| `rotateHue` | 色相旋转残留（现在用 `hue` 参数走另一条路） |
+| `t2Clamp` | 未使用的工具函数 |
+
+**main.js（9 个函数，−216 行）**
+
+`comfyPing` / `comfyRun` / `readForComfy` / `selectSubjectThenUse` / `effectiveMaterials` /
+`paintAimRing` / `stripAlpha` / `writeResultLayer` / `layerExists`
+
+### 保留的
+
+- **`clearRef`**：integrity 的"关键函数"清单里有它；虽然现在没有任何调用点（原来的"参考图"按钮已删），
+  但删了会让交付检查变红。按"谨慎"原则**恢复原样**，并在 R3 技术债里记为"可删，需同时改 integrity 清单"。
+
+### 数字
+
+| | 前 | 后 |
+| --- | --- | --- |
+| `core.js` | 3245 | **3111** |
+| `main.js` | 5165 | **4973** |
+| integrity | 通过 | 通过 |
+| panel-test | 108 项 | **108 项全绿** |

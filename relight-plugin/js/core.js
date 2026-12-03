@@ -309,40 +309,6 @@
     return [r + m, g + m, b + m];
   }
 
-  /** Rotate an RGB triple's hue by `deg` (deg = 0 returns it unchanged). */
-  function rotateHue(rgb, deg) {
-    var d = numOr(deg, 0);
-    if (!d) return rgb;
-    var r = rgb[0];
-    var g = rgb[1];
-    var b = rgb[2];
-    var max = Math.max(r, g, b);
-    var min = Math.min(r, g, b);
-    var l = (max + min) / 2;
-    var s = max - min;
-    if (s < 1e-6) return rgb;
-    var h;
-    if (max === r) h = ((g - b) / s + 6) % 6;
-    else if (max === g) h = (b - r) / s + 2;
-    else h = (r - g) / s + 4;
-    h = h / 6 + d / 360;
-    h = h - Math.floor(h);
-    var c2 = 1 - Math.abs(2 * l - 1);
-    var sat = c2 < 1e-6 ? 0 : ((max - min) / c2);
-    var hh = h * 6;
-    var x = c2 * (1 - Math.abs((hh % 2) - 1));
-    var rr = 0;
-    var gg = 0;
-    var bb = 0;
-    if (hh < 1) { rr = c2; gg = x; }
-    else if (hh < 2) { rr = x; gg = c2; }
-    else if (hh < 3) { gg = c2; bb = x; }
-    else if (hh < 4) { gg = x; bb = c2; }
-    else if (hh < 5) { rr = x; bb = c2; }
-    else { rr = c2; bb = x; }
-    var m = l - c2 / 2;
-    return [rr + m, gg + m, bb + m];
-  }
 
   function tintVector(tempK, tintScore, hueDeg) {
     var probe = kelvinRGB(tempK);
@@ -687,53 +653,7 @@
     return out;
   }
 
-  /**
-   * "Where is there something in focus?"
-   *
-   * Bokeh and other smooth areas carry no form information worth relighting —
-   * pushing light into them is exactly what makes a picture look painted. This
-   * returns 0..1 per pixel from the local high-frequency energy (texture and
-   * edges), so the relight can be limited to the parts that are actually sharp.
-   */
-  function focusMask(lum, w, h, structureRadius) {
-    var n = w * h;
-    var fine = blur(lum, w, h, 2);
-    var hf = new Float32Array(n);
-    for (var i = 0; i < n; i++) hf[i] = lum[i] - fine[i];
-    var energy = new Float32Array(n);
-    for (var j = 0; j < n; j++) energy[j] = hf[j] * hf[j];
-    var spread = Math.max(4, Math.round(structureRadius * 2.5));
-    energy = blur(energy, w, h, spread);
-    // a second, wider pass lets textured areas (hair, fabric) cover the smooth
-    // parts right next to them — a face inside a frame of hair, say — while the
-    // far-away background stays untouched
-    energy = blur(energy, w, h, Math.max(6, Math.round(structureRadius * 4)));
-    var range = percentiles(energy, 0.05, 0.95);
-    var lo = range[0];
-    var span = range[1] - range[0];
-    if (!(span > 1e-9)) {
-      for (var k = 0; k < n; k++) energy[k] = 1;
-      return energy;
-    }
-    var inv = 1 / span;
-    for (var m = 0; m < n; m++) {
-      var t = (energy[m] - lo) * inv;
-      if (t < 0) t = 0;
-      else if (t > 1) t = 1;
-      // smoothstep, so the transition is not a visible border
-      energy[m] = t * t * (3 - 2 * t);
-    }
-    return energy;
-  }
 
-  /**
-   * Tyndall / god-ray field.
-   *
-   * Screen-space volumetric light: bright areas (sky, windows, lamps) are
-   * treated as emitters and smeared radially away from the light position with
-   * a decay. Soft by nature, so it is computed at the light-map resolution and
-   * added on top of the relight.
-   */
   function tyndallField(lum, w, h, cx, cy, opts) {
     var o = opts || {};
     var n = w * h;
@@ -1302,19 +1222,6 @@
     return blur(out, w, h, blurR);
   }
 
-  /**
-   * Shading of a *lamp* sitting at a fixed point.
-   *
-   * A directional light makes the whole scene flip when you turn the dial, which
-   * reads as "the sun teleported". A lamp does not: it stays at its position and
-   * only its head turns, so the pool of light sweeps across the picture.
-   *
-   * `px,py` is the lamp position in pixels, `aim` the direction its head points,
-   * `zL` how high it sits above the picture plane.
-   */
-  function t2Clamp(v) {
-    return v < 0 ? 0 : v > 1 ? 1 : v * v * (3 - 2 * v);
-  }
 
   function lampShade(sx, sy, w, h, px, py, aim, zL, corePow, softW, spill, coneCos, coneOuterCos, rimAmt, rimDir, tiltZ, Lvec, sectorAxis, sectorCos, sectorCosOuter, sectorGeo, sectorConeDeg, farDir, aimU, aimV, headL) {
     if (!sectorConeDeg) sectorConeDeg = 60;
@@ -2951,46 +2858,6 @@
    * apply to full resolution pixels
    * ------------------------------------------------------------------ */
 
-  /**
-   * Low-frequency "base" of the picture in linear light, at light-map
-   * resolution. This is what the lighting is allowed to touch: the relight adds
-   * base x (multiplier - 1), so the high-frequency texture keeps its original
-   * contrast instead of being scaled (which reads as smearing).
-   */
-  function buildBase(src, w, h, comps, mw, mh, radius) {
-    var small = mw === w && mh === h ? src : downscaleRGB(src, w, h, comps, mw, mh);
-    var n = mw * mh;
-    var ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
-    var lum = new Float32Array(n);
-    for (var i = 0; i < n; i++) {
-      var p = i * 3;
-      var r0 = SRGB_TO_LIN[small[p]];
-      var g0 = SRGB_TO_LIN[small[p + 1]];
-      var b0 = SRGB_TO_LIN[small[p + 2]];
-      ch[0][i] = r0;
-      ch[1][i] = g0;
-      ch[2][i] = b0;
-      lum[i] = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
-    }
-    var r = Math.max(1, Math.round(radius));
-    return {
-      w: mw,
-      h: mh,
-      r: ch[0],
-      g: ch[1],
-      b: ch[2],
-      lum: lum,
-      radius: r
-    };
-  }
-
-  function blurBase(base) {
-    var r = Math.max(1, Math.round(base.radius * 0.5));
-    base.r = blur(base.r, base.w, base.h, r);
-    base.g = blur(base.g, base.w, base.h, r);
-    base.b = blur(base.b, base.w, base.h, r);
-    return base;
-  }
 
   function estimateLight(lum, w, h, fallback) {
     var fb = fallback || {};
