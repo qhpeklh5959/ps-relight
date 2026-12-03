@@ -1633,6 +1633,32 @@ function padFieldToFrame(field, bounds, docSz) {
   return { sx: sx, sy: sy, w: outW, h: outH, flat: false, fromNormals: true };
 }
 
+/** 日志用：法线/深度图里"有内容"的那一块，占画幅多少（用来核对是否与照片对得上） */
+function mapContentBox(field, docSz) {
+  try {
+    if (!field || !field.sx) return "none";
+    var w = field.w, h = field.h;
+    var minX = w, minY = h, maxX = -1, maxY = -1, n = 0;
+    for (var y = 0; y < h; y += Math.max(1, Math.floor(h / 240))) {
+      for (var x = 0; x < w; x += Math.max(1, Math.floor(w / 240))) {
+        var i = y * w + x;
+        if (Math.abs(field.sx[i]) > 0.02 || Math.abs(field.sy[i]) > 0.02) {
+          n++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return "empty";
+    return Math.round((minX / w) * 100) + "%.." + Math.round((maxX / w) * 100) + "% x " +
+      Math.round((minY / h) * 100) + "%.." + Math.round((maxY / h) * 100) + "% (" + n + " samples)";
+  } catch (e) {
+    return "err";
+  }
+}
+
 function applySubjectNormals() {
   if (!S.normals) return;
   if (!S.normalsRaw) {
@@ -3013,7 +3039,9 @@ async function adoptDocumentAssets(force) {
       }
       if (S.normals || S.depth) didSomething = true;
       previewLog("adopt: result normals=" + (S.normals ? S.normals.w + "x" + S.normals.h : "0") +
-        " depth=" + (S.depth ? S.depth.w + "x" + S.depth.h : "0"));
+        " depth=" + (S.depth ? S.depth.w + "x" + S.depth.h : "0") +
+        " content=" + mapContentBox(S.normals || S.depth, size) +
+        " frame=" + size.w + "x" + size.h);
     }
   } else {
     previewLog("adopt: skipped (normals/depth already loaded)");
@@ -3170,7 +3198,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.7";
+var BUILD = "3.67.8";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
