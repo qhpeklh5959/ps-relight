@@ -3210,7 +3210,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.68.0";
+var BUILD = "3.68.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3285,7 +3285,17 @@ function lightDiag() {
   }
 }
 
+// 日志写入串行化：两个 previewLog 同时读-改-写同一个文件会互相覆盖，
+// 表现出来就是"日志里少了某一行 / 出现半截行"。
+var logChain = Promise.resolve();
+
 async function previewLog(msg) {
+  var run = function () { return writeLogLine(msg); };
+  logChain = logChain.then(run, run);
+  return logChain;
+}
+
+async function writeLogLine(msg) {
   try {
     var folder = await fsLocal.getDataFolder();
     var name = "relight-preview.log";

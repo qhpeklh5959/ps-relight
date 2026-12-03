@@ -2264,7 +2264,16 @@
           if (specArr) {
             // 反光按**像素自身亮度**给：暗处（黑布、黑发）只有很淡的一层，
             // 亮处才明显。绝对值叠加会在暗处直接烧成白斑。
-            var sAmt = specArr[smIdx] * specAddGain * (0.10 + 0.90 * a);
+            // 高光也必须受主体蒙版约束：不然"只打主体"时，
+            // 蒙版外会出现一块孤立的光斑
+            var specMaskW = 1;
+            if (mask && prep.subjectOnly > 0.001) {
+              var smx2 = Math.min(mask.w - 1, Math.max(0, Math.round((x / w) * (mask.w - 1))));
+              var smy2 = Math.min(mask.h - 1, Math.max(0, Math.round((y / h) * (mask.h - 1))));
+              var smv = mask.data[smy2 * mask.w + smx2];
+              specMaskW = 1 - prep.subjectOnly * (1 - smv);
+            }
+            var sAmt = specArr[smIdx] * specAddGain * (0.10 + 0.90 * a) * specMaskW;
             if (sAmt > 0.0005) {
               var specVal = Math.min(0.45, sAmt * 2.4);
               val = 1 - (1 - val) * (1 - specVal);
