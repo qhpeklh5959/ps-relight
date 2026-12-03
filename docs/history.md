@@ -9518,3 +9518,42 @@ git revert <3.71.0 commit>
 - integrity 通过、108 项全绿。
 
 死代码清理本身留待"边缘偏移"定性之后再重做。
+
+---
+
+## 318. 3.70.2：蒙版候选恒空 —— `executeAsModal` 的参数写法错了
+
+### 现场（3.70.1，我自己点的面板）
+
+```
+[3.70.1] Relight 预览 … subjOnly=100 mask=none normals=1
+```
+
+`mask=none` —— 蒙版又没了。没有蒙版时，光会照到全幅，**画面里那条"边"就是光自己的边界**，
+不是蒙版造成的（这解释了为什么回滚后边还在）。
+
+### 根因
+
+3.69.3 起自动采纳要"逐个图层设为选中再试读蒙版"，我是这样写的：
+
+```js
+await core.executeAsModal(async function (L) { d.activeLayers = [L]; }, {...});
+//                                 ^^^ executeAsModal 的第二参数是选项，不是回调参数
+```
+
+`L` 恒为 `undefined` → `d.activeLayers = [undefined]` → 抛错 → `continue`
+→ **每个图层都被跳过 → 候选恒空**。
+
+### 修法
+
+```js
+var candLayer = ls[i];                                  // 先捕获
+await core.executeAsModal(async function () {
+  d.activeLayers = [candLayer];                         // 闭包引用
+}, { commandName: "Relight 试选图层" });
+```
+
+### 备注（工具进展）
+
+我给 CoreGraphics 事件写了小工具（`/tmp/cgui.py`，ctypes）：点击可用，**滚轮对 UXP 面板无效**
+（两次滚动前后截图 hash 相同）。所以「重载」按钮仍需要用户点；其余可见按钮我可以自己点。

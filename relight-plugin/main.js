@@ -3052,8 +3052,11 @@ async function adoptDocumentAssets(force) {
         if (!ls[i]) continue;
         if (/^Relight 预览$/.test(String(ls[i].name || ""))) continue;
         try {
+          // 注意：executeAsModal 的第二个参数是选项，不是回调参数 ——
+          // 之前写成 `async function (L)` 会让 L 恒为 undefined，选中失败、候选恒空。
+          var candLayer = ls[i];
           await core.executeAsModal(
-            async function (L) { d.activeLayers = [L]; },
+            async function () { d.activeLayers = [candLayer]; },
             { commandName: "Relight 试选图层" }
           );
         } catch (eAct) {
@@ -3287,7 +3290,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.70.1";
+var BUILD = "3.70.2";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
