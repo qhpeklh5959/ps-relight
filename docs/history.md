@@ -9611,3 +9611,27 @@ if (!S.subject) {
 
 **记录下来的规则，不能在"我觉得是思路错"的时候绕过它。**
 如果怀疑规则错了，先改规则再改代码，并在回复里说明。
+
+---
+
+## 321. 3.70.5：定案护栏 `dev/decisions.cjs`（回滚/重构必须先过它）
+
+### 规则（写进 AGENTS 0.1 第 4 条）
+
+> 凡写进本文件"定案"的做法，任何回滚、重构、顺手修复、清理死代码，
+> **必须先跑 `node dev/decisions.cjs`**；红了就是弄坏了定案，不许交付。
+
+### 护栏内容（静态断言，毫秒级）
+
+| # | 定案 | 断言 |
+| --- | --- | --- |
+| D1 | 蒙版逐个试选后读取 | `Relight 试选图层` + `layerHasMask(d, cand)` 都在 |
+| D2 | 试选后恢复用户选中 | `Relight 恢复选中` 存在 |
+| D3 | 画幅蒙版不再二次变换 | `mask already in frame space` 分支存在 |
+| D4 | 高光受蒙版约束 | `specMaskW` 存在 |
+| D5 | 蒙版不持久化 | 不再 `subject-mask.bin` 覆写 |
+| D6 | 恒等 | `sameLight` 存在 |
+| D7 | 单条渲染路径 | 没有 `S.softMode` 分叉 |
+| D8 | 眼神光 | `cBoost` 存在 |
+
+现在：`decisions: all good` / `integrity: all good` / `108 passed`。
