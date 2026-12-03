@@ -1503,7 +1503,7 @@ console.log("\n[reset]");
       relief: 100, material: 0.6, subjectOnly: 0 }, SW, SH);
     const outq = coreMod.applySoftLight(small, SW, SH, 3, coreMod.buildSoftLightMap(fq, pq), pq);
     ok("the quick preview renders at the small size", outq.length === SW * SH * 3,
-      "len=" + outq.length + " expect=" + SW * SH * 3);
+      "len=" + outq.length + " expect=" + SW * SH * 3);  // 核心本身按传入尺寸输出
     let zeros = 0;
     for (let i = 0; i < outq.length; i++) if (outq[i] === 0) zeros++;
     ok("the quick preview has no out-of-bounds zeros", zeros < outq.length * 0.01, "zeros=" + zeros);

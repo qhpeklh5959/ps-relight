@@ -2180,11 +2180,20 @@ function renderSoftPreview() {
     var qprep = RL.prepare(coreParams(), qs.w, qs.h);
     var qfield = RL.fieldDownsample(field, qs.w);
     var qmap = RL.buildSoftLightMap(qfield, qprep);
-    // 必须把"小图尺寸"带回去：packRGB 按 S.src 尺寸读会读到缓冲区外，出现条纹/黑块
-    return {
-      data: RL.applySoftLight(qs.data, qs.w, qs.h, qs.comps, qmap, qprep),
-      w: qs.w, h: qs.h, comps: qs.comps
-    };
+    var smallOut = RL.applySoftLight(qs.data, qs.w, qs.h, qs.comps, qmap, qprep);
+    // 上采样回完整尺寸再交给 <img>：图片尺寸保持不变，
+    // 避免拖动时"新旧两张不同尺寸的图"交替（UXP 会出现竖向撕裂/接缝）。
+    var full = new Uint8Array(S.src.w * S.src.h * S.src.comps);
+    for (var uy = 0; uy < S.src.h; uy++) {
+      var sy3 = Math.min(qs.h - 1, Math.floor((uy + 0.5) * qs.h / S.src.h));
+      for (var ux = 0; ux < S.src.w; ux++) {
+        var sx3 = Math.min(qs.w - 1, Math.floor((ux + 0.5) * qs.w / S.src.w));
+        var qa2 = (sy3 * qs.w + sx3) * qs.comps;
+        var qb2 = (uy * S.src.w + ux) * S.src.comps;
+        for (var cc2 = 0; cc2 < S.src.comps; cc2++) full[qb2 + cc2] = smallOut[qa2 + cc2];
+      }
+    }
+    return { data: full, w: S.src.w, h: S.src.h, comps: S.src.comps };
   }
   var map = RL.buildSoftLightMap(RL.fieldDownsample(field, S.src.w), prep);
   return {
@@ -3088,7 +3097,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.2";
+var BUILD = "3.67.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
