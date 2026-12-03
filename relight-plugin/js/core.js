@@ -1678,7 +1678,7 @@
         // intensity without leaving a flat plateau behind
         // specular highlight: the soft path had no 高光 at all, so that slider
         // did nothing in 柔光 mode
-        var spec = 0;
+      var spec = 0;
         if (prepSpec > 0) {
           var nlen2 = Math.sqrt(sx[i] * sx[i] + sy[i] * sy[i] + 1);
           var nX = sx[i] / nlen2;
@@ -1712,6 +1712,15 @@
           // which is why 强度 never changed the sheen on cloth and hair)
           var specInten = 0.40 + 0.75 * inten;
           spec = (pNew - pOld) * prepSpec * specAmp * fres * specInten;
+          // 曲率加权（逐像素就地算，不要预计算整幅）：眼睛这类小凸起 |∇n| 很大，
+          // 高光被放大最多 3×，眼神光就自然出现了。
+          var xi3 = i % w;
+          var yi3 = (i - xi3) / w;
+          var ipx = xi3 > 0 ? i - 1 : i;
+          var ipy = yi3 > 0 ? i - w : i;
+          var cw = Math.abs(sx[i] - sx[ipx]) + Math.abs(sy[i] - sy[ipy]);
+          var cBoost = 1 + 2.0 * (cw > 0.06 ? Math.min(1, (cw - 0.06) / 0.22) : 0);
+          spec *= cBoost;
         }
         var dnEff = lam[i] - 0.15 * lam0[i];
         if (dnEff < 0) dnEff = 0;
