@@ -2815,21 +2815,18 @@ async function saveState() {
       lightX0: S.lightX0,
       lightY0: S.lightY0,
       comfyExport: S.comfyExport,
-      subjectNormals: S.subjectNormals,
-      subject: S.subject ? { w: S.subject.w, h: S.subject.h, coverage: S.subject.coverage, docKey: S.docKey } : null
+      subjectNormals: S.subjectNormals
+      // 蒙版**不持久化**：它永远是文档的一部分（图层蒙版），重载后重读即可。
+      // 以前把它写进 subject-mask.bin，结果是"上一张竖图的蒙版"被恢复到横图上，
+      // 拉伸后边界切在人脸、背景被照亮 —— 一类本可避免的事故。
     };
     var f = await folder.createFile("relight-state.json", { overwrite: true });
     await f.write(JSON.stringify(st));
-    if (S.subject) {
-      var n = S.subject.data.length;
-      var bin = new Uint8Array(n);
-      for (var i = 0; i < n; i++) {
-        var v = S.subject.data[i];
-        bin[i] = v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
-      }
-      var mf = await folder.createFile("subject-mask.bin", { overwrite: true });
-      await mf.write(bin);
-    }
+    // 老版本留下的缓存文件也一并删掉，避免它再被任何旧逻辑读到
+    try {
+      var oldMask = await folder.getEntry("subject-mask.bin");
+      if (oldMask) await oldMask.remove();
+    } catch (eNoMaskFile) {}
   } catch (e) {
     /* remembering is a convenience, never fatal */
   }
@@ -2894,21 +2891,16 @@ async function restoreState() {
     if (typeof st.comfyExport === "number") S.comfyExport = st.comfyExport;
     if (typeof st.subjectNormals === "boolean") S.subjectNormals = st.subjectNormals;
 
-    if (st.subject) {
-      try {
-        var mf = await folder.getEntry("subject-mask.bin");
-        var buf = await mf.read({ format: formats.binary });
-        var bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer || buf);
-        if (bytes.length === st.subject.w * st.subject.h) {
-          var data = new Float32Array(bytes.length);
-          for (var j = 0; j < bytes.length; j++) data[j] = bytes[j] / 255;
-          S.subject = { w: st.subject.w, h: st.subject.h, data: data, coverage: st.subject.coverage, fromLayerMask: true };
-          S.subjectDocKey = st.subject.docKey || "";
-        }
-      } catch (eMask) {
-        /* the mask can always be re-read from the layer */
+    // 蒙版不再从磁盘恢复：它是文档里的图层蒙版，重载后由 adopt 重新读取。
+    // 保留这段的唯一作用是把旧缓存删干净。
+    try {
+      var mfOld = await folder.getEntry("subject-mask.bin");
+      if (mfOld) {
+        await mfOld.remove();
+        previewLog("removed legacy subject-mask.bin (masks are read from the layer mask now)");
       }
-    }
+    } catch (eOldMask) {}
+
     return true;
   } catch (e) {
     return false;
@@ -3224,7 +3216,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.68.3";
+var BUILD = "3.69.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
