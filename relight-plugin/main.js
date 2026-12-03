@@ -2884,6 +2884,32 @@ function partialVisibleLayers(d) {
  * Adopt whatever the document already carries, so a reload does not make the
  * user redo the normal pass or re-pick the mask.
  */
+/**
+ * 图层有没有蒙版 —— 不能只看 `layer.mask`：
+ * 在 PS 2027 上，某些图层的蒙版不会出现在那个属性里（用户实测「图层 1」带蒙版却读不到），
+ * 于是面板以为"没有蒙版"。这里直接问 batchPlay 要 layerMask。
+ */
+async function layerHasMask(d, layer) {
+  if (!layer) return false;
+  if (layer.mask) return true;                 // 老路径：属性可用就直接用
+  try {
+    var res = await bp(
+      [{
+        _obj: "get",
+        _target: [{ _ref: "layer", _id: layer.id }, { _ref: "layerMask" }],
+        _options: { dialogOptions: "dontDisplay" }
+      }],
+      {}
+    );
+    if (!res || !res[0]) return false;
+    if (res[0].hasUserMask === true) return true;
+    if (res[0]._obj === "layerMask") return true;
+    return false;
+  } catch (e) {
+    return false;                              // 没有蒙版时这里会抛
+  }
+}
+
 async function adoptDocumentAssets(force) {
   if (force) {
     S.subject = null;
@@ -2906,8 +2932,10 @@ async function adoptDocumentAssets(force) {
       var candidates = [];
       var ls = d.layers || [];
       for (var i = 0; i < ls.length; i++) {
-        if (ls[i] && ls[i].mask) candidates.push(ls[i]);
+        if (!ls[i]) continue;
+        if (await layerHasMask(d, ls[i])) candidates.push(ls[i]);
       }
+      previewLog("adopt: mask candidates=" + candidates.map(function (L) { return L.name; }).join(","));
       for (var ci = 0; ci < candidates.length; ci++) {
         var cov = await layerMaskCoverage(d, candidates[ci]);
         traceMark("mask candidate " + candidates[ci].name + " coverage=" + cov);
@@ -3130,7 +3158,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.5";
+var BUILD = "3.67.6";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3625,7 +3653,8 @@ async function ensurePreviewLayer(d) {
       var ls = d.layers;
       for (var i = 0; i < ls.length; i++) {
         if (ls[i].id === id) {
-          if (ls[i].mask) {
+          // 旧预览层可能继承了蒙版：删掉重建（用 batchPlay 判，别只信 layer.mask）
+          if (ls[i].mask || await layerHasMask(d, ls[i])) {
             // an old preview layer may carry an inherited mask: drop it and
             // fall through so a clean one gets made below
             try {

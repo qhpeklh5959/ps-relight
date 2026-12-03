@@ -9028,3 +9028,42 @@ return { data: full, w: S.src.w, h: S.src.h };
 ### 不做
 
 不自动隐藏/删除用户的图层（那是用户的内容）。
+
+---
+
+## 302. 3.67.6：蒙版读不到 —— 不能只看 `layer.mask`
+
+### 你的纠正
+
+`图层 1` **带着蒙版**，但面板显示"无蒙版"。
+
+### 原因
+
+`adoptDocumentAssets()` 找蒙版层用的是 UXP 的 `layer.mask` 属性：
+
+```js
+if (ls[i] && ls[i].mask) candidates.push(ls[i]);
+```
+
+在 PS 2027 上，这个属性对**某些图层的蒙版不出现**（比如带蒙版的图层 1）——
+不是没有蒙版，是属性读不到。于是候选列表为空 → 一个都不采纳 → 「只打主体」退化为全幅。
+
+### 修法
+
+新增 `layerHasMask(d, layer)`：
+
+```js
+if (layer.mask) return true;                     // 属性可用就用
+var res = await bp([{_obj:"get",
+  _target:[{_ref:"layer", _id:layer.id}, {_ref:"layerMask"}]}]);
+return res[0].hasUserMask === true || res[0]._obj === "layerMask";
+```
+
+- 采纳候选改用 `await layerHasMask()`，并写日志
+  `adopt: mask candidates=图层 1,背景 拷贝`；
+- `ensurePreviewLayer()` 判断"旧预览层要不要重建"也改用同一函数。
+
+### 说明
+
+`_DSC9450.psd` 的图层表（ExtendScript 读的）里我看不到蒙版，是因为脚本 DOM 没有
+`layer.mask` 这一项 —— 以 batchPlay 的 `layerMask` 为准。
