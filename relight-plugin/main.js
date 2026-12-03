@@ -1619,13 +1619,12 @@ function padFieldToFrame(field, bounds, docSz) {
       var lx = (x / outW) * docSz.w;
       var fx = (lx - bounds.left) / fw;
       var i = y * outW + x;
-      if (fx < 0 || fx > 1 || fy < 0 || fy > 1) {
-        sx[i] = 0;
-        sy[i] = 0;
-        continue;
-      }
-      var gx2 = Math.min(field.w - 1, Math.max(0, Math.round(fx * (field.w - 1))));
-      var gy2 = Math.min(field.h - 1, Math.max(0, Math.round(fy * (field.h - 1))));
+      // 法线层没铺满画布时，边界外**夹取最近的边缘值**（不是填 0）：
+      // 填 0 会在图层边缘留下一条笔直的明暗接缝。
+      var cx2 = Math.min(1, Math.max(0, fx));
+      var cy2 = Math.min(1, Math.max(0, fy));
+      var gx2 = Math.min(field.w - 1, Math.max(0, Math.round(cx2 * (field.w - 1))));
+      var gy2 = Math.min(field.h - 1, Math.max(0, Math.round(cy2 * (field.h - 1))));
       var j = gy2 * field.w + gx2;
       sx[i] = field.sx[j];
       sy[i] = field.sy[j];
@@ -3097,7 +3096,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.3";
+var BUILD = "3.67.4";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
