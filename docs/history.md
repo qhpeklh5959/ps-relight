@@ -9162,3 +9162,35 @@ return !!res && !!res.imageData;      // 读不到 = 没有蒙版（抛错就 ca
 - `layer.mask` 可用时仍然直接返回，不发任何调用。
 
 106 项全绿。
+
+---
+
+## 306. 3.68.0：把 `content=` 日志接进**手动**读取路径（之前只有自动采纳才有）
+
+### 我上一轮说错了
+
+我说"点「读取法线/深度」就会出日志"。实际上：
+
+| 路径 | 日志 |
+| --- | --- |
+| 自动采纳（`adoptDocumentAssets`，重载面板/换文档时） | 有 `adopt: result … content=…` ✅ |
+| **手动读取**（按钮 `读取法线/深度`） | 只写 `traceMark`，**不进 `relight-preview.log`** ❌ |
+
+所以你点了没看到是正常的 —— 是我的说明不对。
+
+### 改动
+
+手动读取路径补两条 `previewLog`：
+
+```
+load map '深度图' 2731x4096 → depth blue%=0 gray=12-240
+normals content=3%..97% x 1%..99% field=4096x2731 frame=9504x6336
+```
+
+### 现在"哪里能触发"
+
+| 按钮（面板原文） | 触发的日志 |
+| --- | --- |
+| **`读取法线/深度`**（读完后变成「重新读取所选图层」） | `load map …` + `normals content=…` |
+| **`重接`** | `adopt: result … content=…` |
+| 重载面板 / 切换文档 | `adopt: result … content=…`（若尚未载入） |

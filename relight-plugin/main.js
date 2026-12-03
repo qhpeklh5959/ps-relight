@@ -1873,7 +1873,14 @@ async function loadDepthFromLayer(targetLayer) {
       );
     } catch (eProbe) {}
 
-    if (RL.looksLikeNormals(depthBytes, idata.width, idata.height, comps)) {
+    var isNrm = RL.looksLikeNormals(depthBytes, idata.width, idata.height, comps);
+    previewLog(
+      "load map '" + (layer.name || "?") + "' " + idata.width + "x" + idata.height +
+        " → " + (isNrm ? "normals" : "depth") +
+        " blue%=" + Math.round((100 * probeBlue) / Math.max(1, probeN)) +
+        " gray=" + probeLo + "-" + probeHi
+    );
+    if (isNrm) {
       // a real normal map: no derivative estimation, no polarity guessing
       var nf = RL.fieldFromNormals(depthBytes, idata.width, idata.height, comps);
       // 法线图在暗部常有斑点（Marigold 等模型），材质感一高就被放大成脏交界线；
@@ -1906,6 +1913,8 @@ async function loadDepthFromLayer(targetLayer) {
       }
       await hideLayer(layer);
       S.normals = nf;
+      previewLog("normals content=" + mapContentBox(nf, docSize(d)) + " field=" + nf.w + "x" + nf.h +
+        " frame=" + docSize(d).w + "x" + docSize(d).h);
       S.depth = null;
       S.depthLayerId = layer.id;
       S.depthRaw = null;
@@ -3201,7 +3210,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.9";
+var BUILD = "3.68.0";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
