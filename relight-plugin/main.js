@@ -2474,6 +2474,14 @@ async function refreshSource(forceEstimate) {
   var hadDoc = !!S.docKey;
   S.bigDoc = (size.w * size.h) / 1e6 > BIG_DOC_MP;
   S.docKey = key;
+  // 合成里如果有"只占一块"的可见图层，预览会带出它的边缘 —— 提醒一下
+  try {
+    var partial = partialVisibleLayers(d);
+    if (partial.length) {
+      previewLog("visible partial layers: " + partial.join(" | "));
+      setStatus("注意：图层 " + partial[0] + " 不是整幅且可见，预览里会出现它的边缘（隐藏它即可）", "warn");
+    }
+  } catch (ePart) {}
   if (!sameDoc) {
     // 上一次会话留下的「Relight 预览」是临时图层：接上新文档时删掉
     try {
@@ -2847,6 +2855,32 @@ async function restoreState() {
 }
 
 /**
+ * 列出"可见但不是整幅"的图层。预览读的是**合成**，所以这类图层（比如只覆盖一块的
+ * 拷贝层）会连同它的边缘一起出现在预览里，看起来像"渲染出了接缝"。
+ */
+function partialVisibleLayers(d) {
+  var out = [];
+  try {
+    var sz = docSize(d);
+    var ls = d.layers || [];
+    for (var i = 0; i < ls.length; i++) {
+      var L = ls[i];
+      if (!L || !L.visible) continue;
+      var nm = String(L.name || "");
+      if (/^Relight 预览$/.test(nm)) continue;   // 我们自己的预览层
+      var b = L.bounds;
+      if (!b) continue;
+      var bw = Math.abs(b.right - b.left);
+      var bh = Math.abs(b.bottom - b.top);
+      if (bw < sz.w - 2 || bh < sz.h - 2) {
+        out.push(nm + " " + bw + "x" + bh);
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+
+/**
  * Adopt whatever the document already carries, so a reload does not make the
  * user redo the normal pass or re-pick the mask.
  */
@@ -3096,7 +3130,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.4";
+var BUILD = "3.67.5";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
