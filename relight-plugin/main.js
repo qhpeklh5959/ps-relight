@@ -3284,7 +3284,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.70.7";
+var BUILD = "3.70.8";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
