@@ -3042,11 +3042,52 @@ async function adoptDocumentAssets(force) {
   //    not a full-frame gradient.
   if (!S.subject) {
     try {
-      // **只认当前选中的图层** —— 这是实测唯一稳定的一条（用户选中「图层 1」再读）。
-      // 3.69.3 我改成"逐个设选中再探测"，结果 executeAsModal 的参数写法出错、
-      // 候选恒空、mask=none，把本来修好的东西弄坏了。不要再用循环探测。
-      await useSelectionAsSubject();
-      if (S.subject) didSomething = true;
+      // 按 AGENTS 6.3b 的定案：**逐个图层设为选中 → 试读蒙版**，
+      // 找到第一个有蒙版的就用它，读完把用户原来的选中状态恢复。
+      // （3.69.3 之所以失败是 executeAsModal 的参数写法错了，不是这个思路错；
+      //  3.70.3 我误判成"思路错"，退回只看当前选中图层，导致 mask=none。）
+      var ls0 = d.layers || [];
+      var savedSel = null;
+      try { savedSel = d.activeLayers && d.activeLayers[0]; } catch (eSel0) {}
+      var found = null;
+      for (var mi = 0; mi < ls0.length; mi++) {
+        var cand = ls0[mi];
+        if (!cand) continue;
+        if (/^Relight 预览$/.test(String(cand.name || ""))) continue;
+        if (/^背景$|^Background$/i.test(String(cand.name || ""))) continue;
+        var probe = cand;                       // 先捕获，再进模态闭包
+        try {
+          await core.executeAsModal(
+            async function () { d.activeLayers = [probe]; },
+            { commandName: "Relight 试选图层" }
+          );
+        } catch (eAct) {
+          continue;
+        }
+        if (await layerHasMask(d, cand)) { found = cand; break; }
+      }
+      if (found) {
+        var target2 = found;
+        try {
+          await core.executeAsModal(
+            async function () { d.activeLayers = [target2]; },
+            { commandName: "Relight 选中蒙版层" }
+          );
+        } catch (eSel2) {}
+        await useSelectionAsSubject();
+        if (S.subject) didSomething = true;
+      }
+      // 恢复用户原来的选中图层（探测不该改变他的选择）
+      if (savedSel) {
+        var back = savedSel;
+        try {
+          await core.executeAsModal(
+            async function () { d.activeLayers = [back]; },
+            { commandName: "Relight 恢复选中" }
+          );
+        } catch (eBack) {}
+      }
+      previewLog("adopt: mask found=" + (found ? found.name : "none"));
     } catch (eMask) {}
   }
 
@@ -3250,7 +3291,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.70.3";
+var BUILD = "3.70.4";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
