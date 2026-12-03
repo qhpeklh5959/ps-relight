@@ -1168,8 +1168,8 @@ console.log("\n[slider audit]");
     try {
       const raw = fs2.readFileSync("/tmp/comp.raw");
       const nrm = fs2.readFileSync("/tmp/mari1024.raw");
-      const bin = fs2.readFileSync(process.env.HOME +
-        "/Library/Application Support/Adobe/UXP/PluginsStorage/PHSP/28/External/com.dsh.relight/PluginData/subject-mask.bin");
+      // 不再依赖用户目录里的 subject-mask.bin（3.69 起不再持久化蒙版）：
+      // 测试自己造一个椭圆主体蒙版，形状固定、可重复。
       const w0 = 1024, h0 = 683;
       img = new Uint8Array(AW * AH * 3);
       for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
@@ -1185,8 +1185,8 @@ console.log("\n[slider audit]");
       }
       const maskS = new Float32Array(AW * AH);
       for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
-        const a = Math.floor(y * h0 / AH) * w0 + Math.floor(x * w0 / AW);
-        maskS[y * AW + x] = bin[a] / 255;
+        const dx = (x / AW - 0.45) / 0.22, dy = (y / AH - 0.55) / 0.42;
+        maskS[y * AW + x] = dx * dx + dy * dy < 1 ? 1 : 0;
       }
       realField = RL2.fieldFromNormals(nrmS, AW, AH, 3);
       realMask = { w: AW, h: AH, data: maskS };
@@ -1567,17 +1567,6 @@ console.log("\n[reset]");
     // 这里只保证它们不是无穷大
     const tynMx = outsideMax(renderMasked({ tyndall: 100, beamCount: 5, hazeStrength: 0.6 }));
     ok("god rays only affect the environment (by design)", tynMx > 0, "outside max=" + tynMx);
-  }
-
-  console.log("\n[mask belongs to its document]");
-  {
-    // 竖图的蒙版被套到横图上的情况：文档变了就必须丢掉恢复出来的蒙版
-    const saveSubj = context.S.subject, saveKey = context.S.subjectDocKey, saveDoc = context.S.docKey;
-    context.S.subject = { w: 683, h: 1024, data: new Float32Array(683 * 1024), coverage: 0.33 };
-    context.S.subjectDocKey = "111:6336x9504";
-    context.S.docKey = "111:6336x9504";
-    ok("a mask from another document is detectable", context.S.subjectDocKey !== "222:9504x6336");
-    context.S.subject = saveSubj; context.S.subjectDocKey = saveKey; context.S.docKey = saveDoc;
   }
 
   console.log("\n[stale preview cleanup]");

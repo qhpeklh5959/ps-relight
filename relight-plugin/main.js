@@ -1750,6 +1750,40 @@ async function readSelectionMask() {
   return got;
 }
 
+/**
+ * `imaging.getLayerMask` 返回的是**图层自己的蒙版**，尺寸跟着图层走。
+ * 图层不在画布左上角、或比画布小（例如「图层 1」是 4882×5193 @ 2298,1143）时，
+ * 直接把它拉满整幅，人物就会整体缩放+平移 —— 表现就是"边界差一点点"、
+ * "光斑落在蒙版外"。这里按图层实际 bounds 把蒙版放回画幅坐标。
+ */
+function placeMaskInFrame(mask, bounds, doc) {
+  if (!mask || !bounds || !doc) return mask;
+  var bw = Math.abs(bounds.right - bounds.left);
+  var bh = Math.abs(bounds.bottom - bounds.top);
+  if (!bw || !bh) return mask;
+  // 已经是整幅（误差 1%）就不动
+  if (Math.abs(bw - doc.w) <= Math.max(2, doc.w * 0.01) &&
+      Math.abs(bh - doc.h) <= Math.max(2, doc.h * 0.01)) return mask;
+  var out = new Float32Array(doc.w * doc.h);
+  for (var y = 0; y < doc.h; y++) {
+    var ly = doc.h <= 1 ? 0 : y / (doc.h - 1);
+    for (var x = 0; x < doc.w; x++) {
+      var lx = doc.w <= 1 ? 0 : x / (doc.w - 1);
+      var px = (lx * doc.w - bounds.left) / bw;
+      var py = (ly * doc.h - bounds.top) / bh;
+      if (px < 0 || px > 1 || py < 0 || py > 1) continue;   // 图层外 = 0
+      var mx = Math.min(mask.w - 1, Math.max(0, Math.round(px * (mask.w - 1))));
+      var my = Math.min(mask.h - 1, Math.max(0, Math.round(py * (mask.h - 1))));
+      out[y * doc.w + x] = mask.data[my * mask.w + mx];
+    }
+  }
+  var covered = 0;
+  for (var i = 0; i < out.length; i++) if (out[i] > 0.5) covered++;
+  previewLog("mask placed in frame: layer " + bw + "x" + bh + "@" + bounds.left + "," + bounds.top +
+    " -> frame " + doc.w + "x" + doc.h + " coverage=" + (Math.round((covered / out.length) * 100)) + "%");
+  return { w: doc.w, h: doc.h, data: out, coverage: covered / out.length, fromLayerMask: true };
+}
+
 async function useSelectionAsSubject() {
   try {
     var mask = await readSelectionMask();
@@ -1764,6 +1798,14 @@ async function useSelectionAsSubject() {
     if (mask.coverage < 0.01) {
       setStatus("蒙版是全黑的（没有可用区域）", "err");
       return;
+    }
+    try {
+      var dNow = activeDoc();
+      var lNow = dNow && dNow.activeLayers && dNow.activeLayers[0];
+      var bNow = lNow && lNow.bounds;
+      if (dNow && bNow) mask = placeMaskInFrame(mask, bNow, docSize(dNow));
+    } catch (ePlace) {
+      previewLog("placeMaskInFrame failed: " + errText(ePlace));
     }
     S.subject = mask;
     S.subjectDocKey = S.docKey;      // 这份蒙版属于哪张文档
@@ -3216,7 +3258,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.69.0";
+var BUILD = "3.69.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
