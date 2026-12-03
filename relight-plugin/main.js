@@ -708,6 +708,24 @@ function aimRingGeom(ir, wr) {
   return { cxN: cx, cyN: cy, r: r };
 }
 
+function paintAimRing(ir, wr) {
+  if (!dom.aimRing || !dom.aimDot) return;
+  var g = aimRingGeom(ir, wr);
+  var cx = ir.left - wr.left + g.cxN * ir.width;
+  var cy = ir.top - wr.top + g.cyN * ir.height;
+  dom.aimRing.setAttribute("cx", cx.toFixed(1));
+  dom.aimRing.setAttribute("cy", cy.toFixed(1));
+  dom.aimRing.setAttribute("r", g.r.toFixed(1));
+  // The handle is a point on a sphere: the angle around the ring is 转角, the
+  // *radius* is 俯仰 (centre = straight down, ring = flat). Dragging it in any
+  // direction therefore moves the light in 3D, which is what it looks like.
+  var a = ((S.params.az + 180) * Math.PI) / 180;
+  var elRad = (Math.max(1, Math.min(89, S.params.el)) * Math.PI) / 180;
+  var rr = g.r * Math.max(0.06, Math.cos(elRad));
+  dom.aimDot.setAttribute("cx", (cx + Math.sin(a) * rr).toFixed(1));
+  dom.aimDot.setAttribute("cy", (cy - Math.cos(a) * rr).toFixed(1));
+}
+
 function paintBeam(x, y, ir, wr) {
   if (!dom.beamShape) dom.beamShape = el("beam-shape");
   var shape = dom.beamShape;
@@ -1017,6 +1035,40 @@ function materialMaps() {
   return S.mat;
 }
 
+/** Material weights for a given light-map size and strength (0..1). */
+function effectiveMaterials(w, h, strength) {
+  var base = materialMaps();
+  if (!base) return null;
+  var weights = [];
+  var k;
+  for (k = 0; k < base.weights.length; k++) {
+    var wgt = RL.resampleWeights(base.weights[k], base.w, base.h, w, h);
+    for (var i = 0; i < wgt.length; i++) wgt[i] *= strength;
+    weights.push(wgt);
+  }
+  // fade toward the neutral "other" material instead of just lowering contrast
+  var other = weights[4];
+  var rest = 1 - strength;
+  for (var j = 0; j < other.length; j++) other[j] += rest;
+  if (strength < 1) {
+    for (var q = 0; q < 4; q++) {
+      var arr = weights[q];
+      for (var m = 0; m < arr.length; m++) arr[m] *= 1;
+    }
+  }
+  return {
+    names: base.names,
+    weights: weights,
+    tensor: strength > 0.15
+      ? {
+          theta: RL.resampleWeights(base.tensor.theta, base.w, base.h, w, h),
+          coh: RL.resampleWeights(base.tensor.coh, base.w, base.h, w, h),
+          w: w,
+          h: h
+        }
+      : null
+  };
+}
 
 function materialSummary() {
   var base = materialMaps();
@@ -1793,6 +1845,16 @@ async function useSelectionAsSubject() {
 }
 
 /** Ask Photoshop to select the subject, then use that selection. */
+/**
+ * Ask the user to run Photoshop's own subject selection.
+ *
+ * The scripted equivalent (`autoCutout`) proved unreliable — on a plain
+ * single-layer document it can wedge Photoshop, so the panel does not call it.
+ * The menu command is one click and exactly the same algorithm.
+ */
+function selectSubjectThenUse() {
+  setStatus("按 选择 → 主体（快捷键可在菜单里看），选好后点「用当前选区」", "ok");
+}
 
 async function loadDepthFromLayer(targetLayer) {
   var d = activeDoc();
@@ -2069,6 +2131,30 @@ async function loadRefFromLayer(which) {
   } catch (e) {
     setStatus("读取光照参考失败：" + errText(e), "err");
   }
+}
+
+function clearRef() {
+  var layer = null;
+  try {
+    var d = activeDoc();
+    if (d && S.refLayerId) {
+      var ls = d.layers;
+      for (var i = 0; i < ls.length; i++) if (ls[i].id === S.refLayerId) layer = ls[i];
+    }
+  } catch (e) {
+    layer = null;
+  }
+  if (layer) {
+    try {
+      layer.visible = true;
+    } catch (e2) {
+      /* cosmetic */
+    }
+  }
+  S.ref = null;
+  S.refLayerId = 0;
+  updateRefInfo();
+  refreshSource(true);
 }
 
 function updateRefInfo() {
@@ -2675,31 +2761,6 @@ async function autoAdoptSelection(d) {
 }
 
 /** Keep the hint under the buttons honest about the mask in use. */
-
-function clearRef() {
-  var layer = null;
-  try {
-    var d = activeDoc();
-    if (d && S.refLayerId) {
-      var ls = d.layers;
-      for (var i = 0; i < ls.length; i++) if (ls[i].id === S.refLayerId) layer = ls[i];
-    }
-  } catch (e) {
-    layer = null;
-  }
-  if (layer) {
-    try {
-      layer.visible = true;
-    } catch (e2) {
-      /* cosmetic */
-    }
-  }
-  S.ref = null;
-  S.refLayerId = 0;
-  updateRefInfo();
-  refreshSource(true);
-}
-
 function updateSelInfo() {
   if (!dom.selInfo) return;
   if (S.subject) {
@@ -3226,7 +3287,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.71.0";
+var BUILD = "3.70.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3336,6 +3397,15 @@ async function writeLogLine(msg) {
   }
 }
 
+/** Is a layer with this id still in the document? */
+function layerExists(d, id) {
+  if (!d || !id) return false;
+  var ls = d.layers || [];
+  for (var i = 0; i < ls.length; i++) {
+    if (ls[i] && ls[i].id === id) return true;
+  }
+  return false;
+}
 
 function traceMark(m) {
   if (!S.trace) S.trace = [];
@@ -3920,7 +3990,14 @@ async function comfyJson(path) {
   return await r.json();
 }
 
+/** Is a ComfyUI reachable, and what is it? */
+async function comfyPing() {
+  var st = await comfyJson("/system_stats");
+  if (!st || !st.system) throw new Error("ComfyUI 返回异常");
+  return st.system;
+}
 
+/** Hand-built multipart body — UXP has no FormData for binary uploads. */
 function comfyMultipart(png, filename) {
   var enc = new TextEncoder();
   var boundary = "----psrelight" + Date.now();
@@ -3975,6 +4052,46 @@ function comfyGraph(promptText, imageName, w, h) {
   };
 }
 
+/** Submit, wait, and hand back the decoded result image. */
+async function comfyRun(promptText, png, w, h, onStage) {
+  var name = "ps_relight_" + Date.now() + ".png";
+  await onStage("上传到 ComfyUI…");
+  var uploaded = await comfyUpload(png, name);
+
+  await onStage("提交生成任务…");
+  var r = await fetch(COMFY.host + "/prompt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: comfyGraph(promptText, uploaded, w, h), client_id: "ps-relight-panel" })
+  });
+  var submitted = await r.json();
+  if (!submitted.prompt_id) throw new Error("提交失败：" + JSON.stringify(submitted).slice(0, 180));
+  var id = submitted.prompt_id;
+  COMFY.lastId = id;
+
+  var t0 = Date.now();
+  for (;;) {
+    if (Date.now() - t0 > COMFY.timeoutMs) throw new Error("等待 ComfyUI 超时");
+    await comfyWait(2500);
+    var hist = await comfyJson("/history/" + id);
+    if (hist[id]) {
+      var outs = hist[id].outputs || {};
+      var img = null;
+      for (var k in outs) {
+        if (outs[k].images && outs[k].images[0]) img = outs[k].images[0];
+      }
+      if (!img) throw new Error("ComfyUI 没有输出图");
+      await onStage("取回结果…");
+      var url = COMFY.host + "/view?filename=" + encodeURIComponent(img.filename) +
+        "&subfolder=" + encodeURIComponent(img.subfolder || "") +
+        "&type=" + encodeURIComponent(img.type || "output");
+      var resp = await fetch(url);
+      var buf = new Uint8Array(await resp.arrayBuffer());
+      return PNG.decode(buf);
+    }
+    await onStage("生成中… " + Math.round((Date.now() - t0) / 1000) + " 秒");
+  }
+}
 
 function comfyWait(ms) {
   return new Promise(function (res) {
@@ -3982,6 +4099,80 @@ function comfyWait(ms) {
   });
 }
 
+/** Read the composite at a size the model likes (multiple of 16, <= maxSide). */
+async function readForComfy(d) {
+  var size = docSize(d);
+  var scale = Math.min(1, COMFY.maxSide / Math.max(size.w, size.h));
+  var tw = Math.max(64, Math.round((size.w * scale) / 16) * 16);
+  var th = Math.max(64, Math.round((size.h * scale) / 16) * 16);
+  return await core.executeAsModal(
+    async function () {
+      var px = await imaging.getPixels({ documentID: d.id, targetSize: { width: tw, height: th }, componentSize: 8, colorSpace: "RGB" });
+      var idata = px.imageData;
+      var bytes = await imageBytes(idata);
+      var comps = idata.components || 3;
+      return { w: idata.width, h: idata.height, comps: comps, data: bytes };
+    },
+    { commandName: "Relight 读取本图" }
+  );
+}
+
+/** Put a plain RGB image into a fresh layer. */
+async function writeResultLayer(d, img, label) {
+  var comps = img.comps || 3;
+  return await core.executeAsModal(
+    async function () {
+      await bp(
+        [{ _obj: "make", _target: [{ _ref: "layer" }], _options: { dialogOptions: "dontDisplay" } }],
+        {}
+      );
+      var layer = app.activeDocument.activeLayers[0];
+      var opts = { width: img.w, height: img.h, components: 3, componentSize: 8, colorSpace: "RGB", chunky: true };
+      var data = img.data;
+      if (comps !== 3) {
+        var n = Math.floor(data.length / comps);
+        var rgb = new Uint8Array(n * 3);
+        for (var i = 0; i < n; i++) {
+          rgb[i * 3] = data[i * comps];
+          rgb[i * 3 + 1] = data[i * comps + 1];
+          rgb[i * 3 + 2] = data[i * comps + 2];
+        }
+        data = rgb;
+      }
+      var imageData;
+      try {
+        imageData = await imaging.createImageDataFromBuffer(data, opts);
+      } catch (e) {
+        imageData = await imaging.createImageDataFromBuffer(data.buffer, opts);
+      }
+      await imaging.putPixels({ documentID: d.id, layerID: layer.id, imageData: imageData, replace: true });
+      try {
+        layer.name = label;
+        layer.visible = true;
+      } catch (e2) {
+        /* cosmetic */
+      }
+      return layer;
+    },
+    { commandName: "Relight 写入生成结果" }
+  );
+}
+
+/**
+ * One click: generate a relit version with ComfyUI, then fuse it with the photo.
+ */
+
+
+function stripAlpha(data, comps) {
+  var n = Math.floor(data.length / comps);
+  var out = new Uint8Array(n * 3);
+  for (var i = 0; i < n; i++) {
+    out[i * 3] = data[i * comps];
+    out[i * 3 + 1] = data[i * comps + 1];
+    out[i * 3 + 2] = data[i * comps + 2];
+  }
+  return out;
+}
 
 async function autoFuse() {
   if (S.busy) {
