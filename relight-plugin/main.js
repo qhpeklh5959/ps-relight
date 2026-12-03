@@ -3042,51 +3042,11 @@ async function adoptDocumentAssets(force) {
   //    not a full-frame gradient.
   if (!S.subject) {
     try {
-      var maskLayer = null;
-      var candidates = [];
-      var ls = d.layers || [];
-      // UXP 的 Layer 没有可靠的 `.mask` 属性（PS 2027 上对「图层 1」恒为假），
-      // 而 `imaging.getLayerMask` **只对当前选中的图层**有效（手动"读蒙版"就是这么工作的）。
-      // 所以：逐个把图层设为选中，再试读 64×64 的蒙版；读得到就说明它有蒙版。
-      for (var i = 0; i < ls.length; i++) {
-        if (!ls[i]) continue;
-        if (/^Relight 预览$/.test(String(ls[i].name || ""))) continue;
-        try {
-          // 注意：executeAsModal 的第二个参数是选项，不是回调参数 ——
-          // 之前写成 `async function (L)` 会让 L 恒为 undefined，选中失败、候选恒空。
-          var candLayer = ls[i];
-          await core.executeAsModal(
-            async function () { d.activeLayers = [candLayer]; },
-            { commandName: "Relight 试选图层" }
-          );
-        } catch (eAct) {
-          continue;
-        }
-        if (await layerHasMask(d, ls[i])) candidates.push(ls[i]);
-        if (candidates.length) break;      // 第一个有蒙版的就够了
-      }
-      previewLog("adopt: mask candidates=" + candidates.map(function (L) { return L.name; }).join(","));
-      for (var ci = 0; ci < candidates.length; ci++) {
-        var cov = await layerMaskCoverage(d, candidates[ci]);
-        traceMark("mask candidate " + candidates[ci].name + " coverage=" + cov);
-        if (cov >= 0.02 && cov <= 0.7) {
-          maskLayer = candidates[ci];
-          break;
-        }
-      }
-      if (!maskLayer && candidates.length) maskLayer = candidates[0];
-      if (maskLayer) {
-        try {
-          await core.executeAsModal(
-            async function () {
-              d.activeLayers = [maskLayer];
-            },
-            { commandName: "Relight 选中蒙版层" }
-          );
-        } catch (eSel) {}
-        await useSelectionAsSubject();
-        if (S.subject) didSomething = true;
-      }
+      // **只认当前选中的图层** —— 这是实测唯一稳定的一条（用户选中「图层 1」再读）。
+      // 3.69.3 我改成"逐个设选中再探测"，结果 executeAsModal 的参数写法出错、
+      // 候选恒空、mask=none，把本来修好的东西弄坏了。不要再用循环探测。
+      await useSelectionAsSubject();
+      if (S.subject) didSomething = true;
     } catch (eMask) {}
   }
 
@@ -3290,7 +3250,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.70.2";
+var BUILD = "3.70.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

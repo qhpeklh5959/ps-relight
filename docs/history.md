@@ -9557,3 +9557,29 @@ await core.executeAsModal(async function () {
 
 我给 CoreGraphics 事件写了小工具（`/tmp/cgui.py`，ctypes）：点击可用，**滚轮对 UXP 面板无效**
 （两次滚动前后截图 hash 相同）。所以「重载」按钮仍需要用户点；其余可见按钮我可以自己点。
+
+---
+
+## 319. 3.70.3：蒙版采纳退回"只认当前选中图层"（把 3.69.3 弄坏的东西修回来）
+
+### 是我弄坏的
+
+- 3.63–3.69.2：`adoptDocumentAssets` 里用 `readSelectionMask()` 读**当前选中图层**的蒙版 ——
+  这条一直可用（你选中「图层 1」点「读蒙版」就是它）。
+- **3.69.3** 我改成"逐个图层设为选中再探测"；其中 `executeAsModal(async function (L){…})`
+  的参数写法根本不对（`L` 恒为 undefined）→ 每次抛错 → 候选恒空 → `mask=none`。
+- 结果：本来修好的蒙版失效，光变成全幅，画面里出现"光的边界"那条边。
+
+### 现在的做法（最保守）
+
+```js
+if (!S.subject) {
+  await useSelectionAsSubject();     // 只认当前选中图层，不做循环探测
+  if (S.subject) didSomething = true;
+}
+```
+
+- 不再切换用户的图层选中状态（副作用更小）；
+- 蒙版读不到时给出明确提示，而不是静默变成全幅。
+
+108 项全绿。
