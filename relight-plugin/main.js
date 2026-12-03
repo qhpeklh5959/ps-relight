@@ -3031,7 +3031,10 @@ async function adoptDocumentAssets(force) {
       var ls = d.layers || [];
       for (var i = 0; i < ls.length; i++) {
         if (!ls[i]) continue;
-        if (await layerHasMask(d, ls[i])) candidates.push(ls[i]);
+        // 只用 `layer.mask`：3.63–3.67.5 一直是它，能正确认出「图层 1」的蒙版。
+        // 3.67.6 换成 imaging.getLayerMask 探测后候选变成空（它需要图层处于特定状态），
+        // 于是「只打主体」退化为全幅 —— 这里改回去。
+        if (ls[i].mask) candidates.push(ls[i]);
       }
       previewLog("adopt: mask candidates=" + candidates.map(function (L) { return L.name; }).join(","));
       for (var ci = 0; ci < candidates.length; ci++) {
@@ -3258,7 +3261,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.69.1";
+var BUILD = "3.69.2";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -9375,3 +9375,29 @@ mask placed in frame: layer 4882x5193@2298,1143 -> frame 9504x6336 coverage=33%
 3.69.0 删掉该文件后它读不到 → 改成**自造椭圆蒙版**（测试不再依赖用户数据）。
 
 108 项全绿。
+
+---
+
+## 312. 3.69.2：蒙版候选重新用 `layer.mask`（我用 imaging 探测把它弄没了）
+
+### 端到端测出来的（第一次真的点了面板）
+
+在 PS 里点「重载」→ v3.69.1 生效 → 我点「重新读取法线/深度」，日志：
+
+```
+adopt: mask candidates=                                  ← 空！
+adopt: layers=4 target=Relight 法线
+normal layer bounds {"_left":0,"_top":0,"_bottom":6336,"_right":9504} layer 4096x2731
+normals content=0%..100% x 0%..100%
+```
+
+两个结论：
+
+1. **法线铺满整幅**（content 0–100%，bounds 全画布），所以"边缘偏移"不是法线位置造成的；
+2. **蒙版候选为空** —— 3.67.6 我把 `ls[i].mask` 换成 `imaging.getLayerMask(32×32)` 探测，
+   它对「图层 1」返回失败（这个接口需要图层处于特定状态），于是「只打主体」退化成全幅。
+   **3.63–3.67.5 一直用 `layer.mask`，那时能正确读到 33%。是我把它改坏的。**
+
+### 修法
+
+候选判断改回 `if (ls[i].mask)`。`layerHasMask()` 保留但不再用于候选。
