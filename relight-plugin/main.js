@@ -2519,6 +2519,20 @@ async function refreshSource(forceEstimate) {
     S.subjectDocKey = "";
     updateSelInfo();
   }
+  // 蒙版的**长宽比**必须和文档一致：竖图蒙版套到横图上会把边界拉伸到脸中间。
+  // 旧版本存下来的状态没有 docKey，只靠 docKey 判断会漏掉，所以这里再按比例兜一层。
+  if (S.subject && S.subject.w > 1 && S.subject.h > 1) {
+    var mAsp = S.subject.w / S.subject.h;
+    var dAsp = size.w / size.h;
+    if (Math.abs(mAsp - dAsp) / dAsp > 0.02) {
+      previewLog("drop mask with wrong aspect (mask " + S.subject.w + "x" + S.subject.h +
+        " vs doc " + size.w + "x" + size.h + ")");
+      S.subject = null;
+      S.subjectRaw = null;
+      S.subjectDocKey = "";
+      updateSelInfo();
+    }
+  }
   // 合成里如果有"只占一块"的可见图层，预览会带出它的边缘 —— 提醒一下
   try {
     var partial = partialVisibleLayers(d);
@@ -3210,7 +3224,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.68.2";
+var BUILD = "3.68.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
@@ -3616,7 +3630,7 @@ async function renderInto(d, layer, label, force, cap) {
       " headZ=" + Math.round(S.params.headZ || 0) +
       " op=" + (cp.softOpacity || 0) +
       " subjOnly=" + Math.round(S.params.subjectOnly) +
-      " mask=" + (S.subject ? Math.round((S.subject.coverage || 0) * 100) + "%" : "none") +
+      " mask=" + (S.subject ? Math.round((S.subject.coverage || 0) * 100) + "%@" + S.subject.w + "x" + S.subject.h : "none") +
       " normals=" + (S.normals ? 1 : 0) + " depth=" + (S.depth ? 1 : 0) +
       " mat=" + Math.round(S.params.material) +
       // 复现问题需要的其它滑杆，一行打全
