@@ -3029,12 +3029,22 @@ async function adoptDocumentAssets(force) {
       var maskLayer = null;
       var candidates = [];
       var ls = d.layers || [];
+      // UXP 的 Layer 没有可靠的 `.mask` 属性（PS 2027 上对「图层 1」恒为假），
+      // 而 `imaging.getLayerMask` **只对当前选中的图层**有效（手动"读蒙版"就是这么工作的）。
+      // 所以：逐个把图层设为选中，再试读 64×64 的蒙版；读得到就说明它有蒙版。
       for (var i = 0; i < ls.length; i++) {
         if (!ls[i]) continue;
-        // 只用 `layer.mask`：3.63–3.67.5 一直是它，能正确认出「图层 1」的蒙版。
-        // 3.67.6 换成 imaging.getLayerMask 探测后候选变成空（它需要图层处于特定状态），
-        // 于是「只打主体」退化为全幅 —— 这里改回去。
-        if (ls[i].mask) candidates.push(ls[i]);
+        if (/^Relight 预览$/.test(String(ls[i].name || ""))) continue;
+        try {
+          await core.executeAsModal(
+            async function (L) { d.activeLayers = [L]; },
+            { commandName: "Relight 试选图层" }
+          );
+        } catch (eAct) {
+          continue;
+        }
+        if (await layerHasMask(d, ls[i])) candidates.push(ls[i]);
+        if (candidates.length) break;      // 第一个有蒙版的就够了
       }
       previewLog("adopt: mask candidates=" + candidates.map(function (L) { return L.name; }).join(","));
       for (var ci = 0; ci < candidates.length; ci++) {
@@ -3261,7 +3271,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.69.2";
+var BUILD = "3.69.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

@@ -9401,3 +9401,33 @@ normals content=0%..100% x 0%..100%
 ### 修法
 
 候选判断改回 `if (ls[i].mask)`。`layerHasMask()` 保留但不再用于候选。
+
+---
+
+## 313. 3.69.3：`Layer.mask` 在 PS 2027 上恒为假 —— 蒙版只能"选中图层再读"
+
+### 端到端证据（3.69.2，我点的面板）
+
+```
+[3.69.2] adopt: mask candidates=        ← 仍然是空
+[3.69.2] normal layer bounds 0,0 9504x6336
+[3.69.2] normals content=0%..100%
+```
+
+改回 `layer.mask` 后候选依然为空 → **UXP 的 `Layer` 对象在 PS 2027 上没有可用的 `.mask` 属性**。
+之前能读到 33%，是因为那一次是**手动点「读蒙版」**（`readSelectionMask` 用
+`d.activeLayers[0]` + `imaging.getLayerMask`），不是自动采纳。
+
+### 修法
+
+自动采纳改成和手动一样的路径：**逐个把图层设为选中，再试读 64×64 蒙版**：
+
+```js
+for (每个图层, 跳过 Relight 预览) {
+  executeAsModal(() => d.activeLayers = [L]);
+  if (await layerHasMask(d, L)) { candidates.push(L); break; }
+}
+```
+
+找到第一个有蒙版的图层就直接用它（`useSelectionAsSubject()` 会再读全尺寸的蒙版，
+并按图层 bounds 放回画幅）。
