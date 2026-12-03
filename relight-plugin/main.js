@@ -1740,6 +1740,7 @@ async function useSelectionAsSubject() {
       return;
     }
     S.subject = mask;
+    S.subjectDocKey = S.docKey;      // 这份蒙版属于哪张文档
     if (S.params.subjectOnly < 50) S.params.subjectOnly = 100;
     paintSlider(ctl.subjectOnly);
     if (S.subjectNormals) applySubjectNormals();
@@ -2474,6 +2475,15 @@ async function refreshSource(forceEstimate) {
   var hadDoc = !!S.docKey;
   S.bigDoc = (size.w * size.h) / 1e6 > BIG_DOC_MP;
   S.docKey = key;
+  // 恢复出来的蒙版如果属于**另一张文档**，必须丢掉：
+  // 拿竖图的蒙版去套横图，光的范围会错位（表现：脸上一道直边、背景被照亮）
+  if (S.subject && S.subjectDocKey && S.subjectDocKey !== key) {
+    previewLog("drop stale mask (from " + S.subjectDocKey + ", now " + key + ")");
+    S.subject = null;
+    S.subjectRaw = null;
+    S.subjectDocKey = "";
+    updateSelInfo();
+  }
   // 合成里如果有"只占一块"的可见图层，预览会带出它的边缘 —— 提醒一下
   try {
     var partial = partialVisibleLayers(d);
@@ -2626,6 +2636,7 @@ async function autoAdoptSelection(d) {
     var mask = await readSelectionMask();
     if (mask && mask.coverage > 0.02 && mask.coverage < 0.95) {
       S.subject = mask;
+      S.subjectDocKey = S.docKey;
       if (S.params.subjectOnly < 50) S.params.subjectOnly = 100;
       if (ctl.subjectOnly) paintSlider(ctl.subjectOnly);
       if (S.subjectNormals) applySubjectNormals();
@@ -2756,7 +2767,7 @@ async function saveState() {
       lightY0: S.lightY0,
       comfyExport: S.comfyExport,
       subjectNormals: S.subjectNormals,
-      subject: S.subject ? { w: S.subject.w, h: S.subject.h, coverage: S.subject.coverage } : null
+      subject: S.subject ? { w: S.subject.w, h: S.subject.h, coverage: S.subject.coverage, docKey: S.docKey } : null
     };
     var f = await folder.createFile("relight-state.json", { overwrite: true });
     await f.write(JSON.stringify(st));
@@ -2843,6 +2854,7 @@ async function restoreState() {
           var data = new Float32Array(bytes.length);
           for (var j = 0; j < bytes.length; j++) data[j] = bytes[j] / 255;
           S.subject = { w: st.subject.w, h: st.subject.h, data: data, coverage: st.subject.coverage, fromLayerMask: true };
+          S.subjectDocKey = st.subject.docKey || "";
         }
       } catch (eMask) {
         /* the mask can always be re-read from the layer */
@@ -3158,7 +3170,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.67.6";
+var BUILD = "3.67.7";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

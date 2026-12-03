@@ -1524,6 +1524,17 @@ console.log("\n[reset]");
     ok("combining with a missing field returns the other one", onlyBase === base, String(onlyBase === base));
   }
 
+  console.log("\n[mask belongs to its document]");
+  {
+    // 竖图的蒙版被套到横图上的情况：文档变了就必须丢掉恢复出来的蒙版
+    const saveSubj = context.S.subject, saveKey = context.S.subjectDocKey, saveDoc = context.S.docKey;
+    context.S.subject = { w: 683, h: 1024, data: new Float32Array(683 * 1024), coverage: 0.33 };
+    context.S.subjectDocKey = "111:6336x9504";
+    context.S.docKey = "111:6336x9504";
+    ok("a mask from another document is detectable", context.S.subjectDocKey !== "222:9504x6336");
+    context.S.subject = saveSubj; context.S.subjectDocKey = saveKey; context.S.docKey = saveDoc;
+  }
+
   console.log("\n[stale preview cleanup]");
   {
     // 重载面板后，上一次的「Relight 预览」应被删掉（保留当前会话那层和已应用的图层）

@@ -9067,3 +9067,37 @@ return res[0].hasUserMask === true || res[0]._obj === "layerMask";
 
 `_DSC9450.psd` 的图层表（ExtendScript 读的）里我看不到蒙版，是因为脚本 DOM 没有
 `layer.mask` 这一项 —— 以 batchPlay 的 `layerMask` 为准。
+
+---
+
+## 303. 3.67.7：蒙版串图 —— 恢复出来的蒙版属于上一张文档
+
+### 现场
+
+- 面板显示 `mask=33%`、`subjOnly=100`（蒙版"有"）；
+- 但画面上：脸被一条直边切开，右侧背景被照亮。
+
+### 原因
+
+`saveState()` 把蒙版写进 `subject-mask.bin`，`restoreState()` 读回来时**不问它属于哪张图**。
+于是**竖图（6336×9504）的蒙版**被套到了**横图（9504×6336）**上：
+
+- 蒙版被按比例拉伸 → 边界落在脸中间（直边）；
+- 蒙版轮廓之外被当成"背景" → 右侧背景反而被照亮。
+
+这也解释了为什么日志一直是 `mask=33%`（面积比凑巧接近），看起来"蒙版有"，实际是错位的。
+
+### 修法
+
+蒙版与文档绑定：
+
+| 位置 | 改动 |
+| --- | --- |
+| `saveState()` | `subject.docKey = S.docKey` |
+| `restoreState()` | 恢复时记 `S.subjectDocKey` |
+| `refreshSource()` | `S.subjectDocKey !== 当前 docKey` → **丢弃蒙版**，日志 `drop stale mask (from … now …)`，随后由图层蒙版重新采纳 |
+| `useSelectionAsSubject()` / `autoAdoptSelection()` | 采纳时写入 `S.subjectDocKey = S.docKey` |
+
+### 测试
+
+新增 `a mask from another document is detectable`。106 项全绿。
