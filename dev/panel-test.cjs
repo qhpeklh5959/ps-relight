@@ -1166,11 +1166,16 @@ console.log("\n[slider audit]");
     let realField = null;
     let realMask = null;
     try {
-      const raw = fs2.readFileSync("/tmp/comp.raw");
-      const nrm = fs2.readFileSync("/tmp/mari1024.raw");
+      // 素材优先级：comp.raw（横构图）→ sev.raw（竖构图，随仓库环境）/tmp 重启会被清空
+      const useSev = !fs2.existsSync("/tmp/comp.raw") && fs2.existsSync("/tmp/sev.raw") &&
+        fs2.existsSync("/tmp/sev_normals.raw");
+      const rawPath = useSev ? "/tmp/sev.raw" : "/tmp/comp.raw";
+      if (!fs2.existsSync(rawPath)) throw new Error("no test assets");
+      const raw = fs2.readFileSync(rawPath);
+      const nrm = fs2.readFileSync(useSev ? "/tmp/sev_normals.raw" : "/tmp/mari1024.raw");
       // 不再依赖用户目录里的 subject-mask.bin（3.69 起不再持久化蒙版）：
       // 测试自己造一个椭圆主体蒙版，形状固定、可重复。
-      const w0 = 1024, h0 = 683;
+      const w0 = 1024, h0 = useSev ? 1536 : 683;
       img = new Uint8Array(AW * AH * 3);
       for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
         const a = (Math.floor(y * h0 / AH) * w0 + Math.floor(x * w0 / AW)) * 3;
@@ -1191,7 +1196,25 @@ console.log("\n[slider audit]");
       realField = RL2.fieldFromNormals(nrmS, AW, AH, 3);
       realMask = { w: AW, h: AH, data: maskS };
     } catch (eAssets) {
-      realField = null;
+      // /tmp 素材不可用时，用合成场景（有纹理、有法线、有蒙版），
+      // 让"每个滑杆都要改变渲染"这条依旧可测。
+      img = new Uint8Array(AW * AH * 3);
+      const nrmS = new Uint8Array(AW * AH * 3);
+      for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+        const i = y * AW + x;
+        const v = 60 + 90 * (x / AW) + 40 * Math.sin(y * 0.15 + x * 0.05);
+        img[i * 3] = v; img[i * 3 + 1] = v * 0.95; img[i * 3 + 2] = v * 0.9;
+        nrmS[i * 3] = 128 + 40 * Math.sin(x * 0.08);
+        nrmS[i * 3 + 1] = 128 + 40 * Math.cos(y * 0.08);
+        nrmS[i * 3 + 2] = 240;
+      }
+      realField = RL2.fieldFromNormals(nrmS, AW, AH, 3);
+      const maskS = new Float32Array(AW * AH);
+      for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+        const dx = (x / AW - 0.45) / 0.22, dy = (y / AH - 0.55) / 0.42;
+        maskS[y * AW + x] = dx * dx + dy * dy < 1 ? 1 : 0;
+      }
+      realMask = { w: AW, h: AH, data: maskS };
     }
     const specs = (context.SLIDERS || []).filter((sp) => !sp.hidden);
     const baseSnap = JSON.parse(JSON.stringify(context.S.params));
