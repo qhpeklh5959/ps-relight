@@ -9780,3 +9780,43 @@ if (!S.subject && S.maskProbeDocKey !== S.docKey) {
 `force`（重载/重接/读蒙版）时把 `maskProbeDocKey` 清空，允许重新探测。
 
 108 项全绿 · decisions 全绿 · 版本 3.71.2。
+
+---
+
+## 327. 3.69.5：整包回到 3.69.4（你确认过的构建）+ 只加一条"探测只跑一次"
+
+### 我搞错了什么
+
+我一直只把"核心算法"理解成 `core.js`，于是 3.71.1 只回滚了 `core.js`，
+`main.js` 里我后来改的东西（探测循环、恢复选中、按钮位置、深度合成等）**全都还在**，
+所以打光看起来还是坏的。
+
+### 现在的做法
+
+```
+git checkout c3899ef -- relight-plugin/main.js relight-plugin/js/core.js
+```
+
+**整个插件回到 3.69.4**（你确认"边缘和蒙版都对了"的那一版），然后**只加一条**：
+
+```js
+if (!S.subject && S.maskProbeDocKey !== S.docKey) {   // 每个文档只探测一次
+  S.maskProbeDocKey = S.docKey;
+  ...
+}
+```
+
+这条是为了修"点别的图层时乱动"（轮询每秒重跑一次探测，会把选中抢走），
+不涉及任何打光计算。
+
+### 保留的界面改动
+
+`index.html` 保持"重载按钮在预览标题行"（纯 UI，`btn-reload` 的 id 与监听未变）。
+
+### 护栏
+
+- D1：蒙版从**当前选中图层**读（`useSelectionAsSubject`）
+- D2：探测**每个文档只跑一次**（`maskProbeDocKey`）
+- D8：核心内核 == 3.69.4 基线
+
+`decisions` 全绿 · `integrity` 全绿 · 108 项全绿 · 版本 3.69.5。

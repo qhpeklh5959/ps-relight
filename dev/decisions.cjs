@@ -25,13 +25,13 @@ function ok(name, cond, detail) {
 
 console.log("[decisions]");
 
-// D1. 主体蒙版：必须逐个图层试选后再读（AGENTS 6.3b）
-ok("mask is probed by selecting layers one by one",
-   /Relight 试选图层/.test(main) && /layerHasMask\(d, cand\)/.test(main));
+// D1. 主体蒙版：读**当前选中图层**的蒙版（这是用户确认过的 3.69.4 行为）
+ok("mask is read from the currently selected layer",
+   /useSelectionAsSubject\(\)/.test(main) && /placeMaskInFrame/.test(main));
 
-// D2. 试选后**不要**把选中还原到上一层（否则之后读蒙版读的是法线层 → mask=none）
-ok("the layer selection is left on the mask layer (not restored)",
-   !/Relight 恢复选中/.test(main) && /adopt: mask found=/.test(main));
+// D2. 蒙版探测每个文档只跑一次（否则轮询会反复抢用户的图层选中 → "点别的图层时乱动"）
+ok("the mask probe runs at most once per document",
+   /maskProbeDocKey/.test(main));
 
 // D3. 蒙版坐标系：只在"蒙版尺寸≈图层 bounds"时才按 bounds 变换
 ok("placeMaskInFrame refuses to transform frame-space masks",
