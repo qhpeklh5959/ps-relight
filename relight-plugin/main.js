@@ -1802,7 +1802,13 @@ function placeMaskInFrame(mask, bounds, doc) {
 
 async function useSelectionAsSubject() {
   try {
+    var _d = activeDoc();
+    var _l = _d && _d.activeLayers && _d.activeLayers[0];
+    previewLog("mask: active layer='" + (_l ? _l.name : "none") + "' id=" + (_l ? _l.id : 0) +
+      " hasMaskProp=" + (_l ? !!_l.mask : "n/a"));
     var mask = await readSelectionMask();
+    previewLog("mask: read result=" + (mask ? mask.w + "x" + mask.h + " coverage=" +
+      Math.round(mask.coverage * 100) + "%" : "null"));
     if (!mask) {
       setStatus("没读到主体蒙版。这个 PS 版本的「选区读取」接口有 bug，请：选择→主体，然后点图层面板底部的「添加图层蒙版」，再点这里", "err");
       return;
@@ -3026,6 +3032,7 @@ async function layerHasMask(d, layer) {
 
 async function adoptDocumentAssets(force) {
   if (force) {
+    S.maskProbeDocKey = "";
     S.subject = null;
     S.normals = null;
     S.depth = null;
@@ -3040,52 +3047,50 @@ async function adoptDocumentAssets(force) {
   //    Several layers can carry masks (gradient fills, adjustment layers…), so
   //    pick the one whose mask actually looks like a subject: a plausible area,
   //    not a full-frame gradient.
-  // 每个文档只探测一次：否则每次轮询都会"逐个试选图层"，把用户的选中抢走（点别的图层时乱动）。
+  // 只探测一次：否则每次轮询刷新都会重跑"逐个试选图层"，
+  // 用户的图层选中会被不断抢走（表现：点别的图层时画面/选中乱动）。
   if (!S.subject && S.maskProbeDocKey !== S.docKey) {
     S.maskProbeDocKey = S.docKey;
     try {
-      var maskLayer = null;
-      var candidates = [];
-      var ls = d.layers || [];
-      // UXP 的 Layer 没有可靠的 `.mask` 属性（PS 2027 上对「图层 1」恒为假），
-      // 而 `imaging.getLayerMask` **只对当前选中的图层**有效（手动"读蒙版"就是这么工作的）。
-      // 所以：逐个把图层设为选中，再试读 64×64 的蒙版；读得到就说明它有蒙版。
-      for (var i = 0; i < ls.length; i++) {
-        if (!ls[i]) continue;
-        if (/^Relight 预览$/.test(String(ls[i].name || ""))) continue;
+      // 按 AGENTS 6.3b 的定案：**逐个图层设为选中 → 试读蒙版**，
+      // 找到第一个有蒙版的就用它，读完把用户原来的选中状态恢复。
+      // （3.69.3 之所以失败是 executeAsModal 的参数写法错了，不是这个思路错；
+      //  3.70.3 我误判成"思路错"，退回只看当前选中图层，导致 mask=none。）
+      var ls0 = d.layers || [];
+      var savedSel = null;
+      try { savedSel = d.activeLayers && d.activeLayers[0]; } catch (eSel0) {}
+      var found = null;
+      for (var mi = 0; mi < ls0.length; mi++) {
+        var cand = ls0[mi];
+        if (!cand) continue;
+        if (/^Relight 预览$/.test(String(cand.name || ""))) continue;
+        if (/^背景$|^Background$/i.test(String(cand.name || ""))) continue;
+        var probe = cand;                       // 先捕获，再进模态闭包
         try {
           await core.executeAsModal(
-            async function (L) { d.activeLayers = [L]; },
+            async function () { d.activeLayers = [probe]; },
             { commandName: "Relight 试选图层" }
           );
         } catch (eAct) {
           continue;
         }
-        if (await layerHasMask(d, ls[i])) candidates.push(ls[i]);
-        if (candidates.length) break;      // 第一个有蒙版的就够了
+        if (await layerHasMask(d, cand)) { found = cand; break; }
       }
-      previewLog("adopt: mask candidates=" + candidates.map(function (L) { return L.name; }).join(","));
-      for (var ci = 0; ci < candidates.length; ci++) {
-        var cov = await layerMaskCoverage(d, candidates[ci]);
-        traceMark("mask candidate " + candidates[ci].name + " coverage=" + cov);
-        if (cov >= 0.02 && cov <= 0.7) {
-          maskLayer = candidates[ci];
-          break;
-        }
-      }
-      if (!maskLayer && candidates.length) maskLayer = candidates[0];
-      if (maskLayer) {
+      if (found) {
+        var target2 = found;
         try {
           await core.executeAsModal(
-            async function () {
-              d.activeLayers = [maskLayer];
-            },
+            async function () { d.activeLayers = [target2]; },
             { commandName: "Relight 选中蒙版层" }
           );
-        } catch (eSel) {}
+        } catch (eSel2) {}
         await useSelectionAsSubject();
         if (S.subject) didSomething = true;
       }
+      // 不要恢复"原来的选中"：它还回去的那一层往往是「Relight 法线」，
+      // 于是随后手动/自动读蒙版读的是法线层 → mask=none → 光斑 + 边缘。
+      // 保持"带蒙版的图层"处于选中状态，手动「读蒙版」才读得到。
+      previewLog("adopt: mask found=" + (found ? found.name : "none"));
     } catch (eMask) {}
   }
 
@@ -3289,7 +3294,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.69.5";
+var BUILD = "3.71.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
