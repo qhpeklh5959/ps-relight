@@ -3074,7 +3074,13 @@ async function adoptDocumentAssets(force) {
         } catch (eAct) {
           continue;
         }
-        if (await layerHasMask(d, cand)) { found = cand; break; }
+        // 探测也用**实测可用的那条路**：直接调用 readSelectionMask()（全尺寸读 1024 长边），
+        // 而不是 32×32 的 layerHasMask —— 后者对「图层 1」恒返回失败。
+        var probed = null;
+        try { probed = await readSelectionMask(); } catch (eProbe) { probed = null; }
+        previewLog("probe layer '" + (cand.name || "?") + "' -> " +
+          (probed ? probed.w + "x" + probed.h + " cov=" + Math.round(probed.coverage * 100) + "%" : "null"));
+        if (probed && probed.coverage >= 0.02 && probed.coverage <= 0.7) { found = cand; break; }
       }
       if (found) {
         var target2 = found;
@@ -3294,7 +3300,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.71.3";
+var BUILD = "3.71.4";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
