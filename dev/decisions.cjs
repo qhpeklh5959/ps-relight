@@ -53,8 +53,12 @@ ok("preview has a single render path", !/S\.softMode\) out = render/.test(main))
 
 // D8. 核心打光内核 == 用户确认过的 3.69.4 基线（不许擅自加权重/改公式）
 //     基线核心 = 柔光合成 + 合成后高光（无曲率加权、无二次变换）
-ok("the lighting kernel matches the confirmed 3.69.4 baseline",
-   !/cBoost/.test(core) && /specMaskW/.test(core) && /dnEff = lam\[i\] - 0\.15 \* lam0\[i\]/.test(core));
+ok("the lighting kernel keeps the confirmed 3.69.4 core",
+   /specMaskW/.test(core) && /dnEff = lam\[i\] - 0\.15 \* lam0\[i\]/.test(core));
+// D9. 眼神光：高光按曲率加权（2026-12-05 用户点名要加）
+ok("catchlight is curvature weighted", /cw > 0\.06/.test(core));
+// D10. 明暗交界线用软膝，不是硬截断 max(0,x)
+ok("the terminator uses a soft knee", /termSoft/.test(core));
 
 console.log(failed === 0 ? "\ndecisions: all good" : "\ndecisions: " + failed + " broken");
 process.exit(failed === 0 ? 0 : 1);

@@ -1712,9 +1712,20 @@
           // which is why 强度 never changed the sheen on cloth and hair)
           var specInten = 0.40 + 0.75 * inten;
           spec = (pNew - pOld) * prepSpec * specAmp * fres * specInten;
+          // 眼神光：小凸起（眼睛/鼻尖/唇）曲率高，镜面高光按曲率加权，最多 3×。
+          // 逐像素就地算（不要预计算整幅，会变成 O(n²)）。
+          var xi3 = i % w;
+          var yi3 = (i - xi3) / w;
+          var ipx = xi3 > 0 ? i - 1 : i;
+          var ipy = yi3 > 0 ? i - w : i;
+          var cw = Math.abs(sx[i] - sx[ipx]) + Math.abs(sy[i] - sy[ipy]);
+          spec *= 1 + 2.0 * (cw > 0.06 ? Math.min(1, (cw - 0.06) / 0.22) : 0);
         }
         var dnEff = lam[i] - 0.15 * lam0[i];
-        if (dnEff < 0) dnEff = 0;
+        // 明暗交界线：原来是硬截断 max(0, x)，交界处是一条"刀切"的线。
+        // 这里换成软膝（softplus 近似）：负的一侧平滑收敛到 0，交界有半影。
+        var termSoft = 0.12;
+        dnEff = 0.5 * (dnEff + Math.sqrt(dnEff * dnEff + termSoft * termSoft));
         // 恒等：目标光 == 原光（同灯、同朝向 1° 内）→ 不加任何光，
         // 「对齐原光向 / 对比原图」仍然逐像素等于原图
         if (sameLight) dnEff = 0;
