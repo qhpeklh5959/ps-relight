@@ -3026,6 +3026,7 @@ async function layerHasMask(d, layer) {
 
 async function adoptDocumentAssets(force) {
   if (force) {
+    S.maskProbeDocKey = "";
     S.subject = null;
     S.normals = null;
     S.depth = null;
@@ -3040,7 +3041,10 @@ async function adoptDocumentAssets(force) {
   //    Several layers can carry masks (gradient fills, adjustment layers…), so
   //    pick the one whose mask actually looks like a subject: a plausible area,
   //    not a full-frame gradient.
-  if (!S.subject) {
+  // 只探测一次：否则每次轮询刷新都会重跑"逐个试选图层"，
+  // 用户的图层选中会被不断抢走（表现：点别的图层时画面/选中乱动）。
+  if (!S.subject && S.maskProbeDocKey !== S.docKey) {
+    S.maskProbeDocKey = S.docKey;
     try {
       // 按 AGENTS 6.3b 的定案：**逐个图层设为选中 → 试读蒙版**，
       // 找到第一个有蒙版的就用它，读完把用户原来的选中状态恢复。
@@ -3284,7 +3288,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.71.1";
+var BUILD = "3.71.2";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;
