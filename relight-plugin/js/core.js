@@ -357,7 +357,8 @@
       c[1] /= y;
       c[2] /= y;
     }
-    for (var i = 0; i < 3; i++) c[i] = 1 + (c[i] - 1) * 0.75;
+    // 色温/色调/色相：不再压缩到 0.75（用户嫌色温不好用，方案 C）
+    for (var i = 0; i < 3; i++) c[i] = 1 + (c[i] - 1) * 1.0;
 
     var t = clamp(numOr(tintScore, 0), -100, 100) / 100;
     c[1] *= 1 + t * 0.18;
@@ -2220,7 +2221,8 @@
           // a gel tints the lit side (the shadow side must stay neutral, which is
           // what the user asked for). The weight comes from the *low-passed*
           // layer so it no longer tracks the normal map's local noise.
-          val *= 1 + (mul[ci] - 1) * opEff * litW * 3.2;
+          // 色温/色调/色相：不再乘 opEff（否则「光的浓度」低时色温也跟着打折）；系数 3.2→5.0
+          val *= 1 + (mul[ci] - 1) * litW * 5.0;
           // over-drive: the part of the layer that brightens keeps pushing past
           // what soft light can do, which is what "more exposure" feels like
           // 曝光 works in 柔光 too (it only existed in the ratio path)
