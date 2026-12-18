@@ -376,7 +376,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   ok("apply button enabled", registry.get("btn-apply").disabled === false);
   // 拖「灯头前后」滑杆：参数与球面读数都必须跟着变
   {
-    const rowZ = [...registry.get("light-fine").children].find((r) => r.children[0].textContent === "景深 前/后");
+    const rowZ = [...registry.get("light-fine").children].find((r) => r.children[0].textContent === "灯在人物前/后");
     ok("the depth slider exists", !!rowZ, rowZ ? "ok" : "missing");
     if (rowZ) {
       const track = rowZ.children[1];
@@ -586,7 +586,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   const broad = layerForCone(120);
   ok("the beam angle changes the result", Math.abs(narrow - broad) > 1e-3, "15deg=" + narrow.toFixed(4) + " 120deg=" + broad.toFixed(4));
 
-  const coneSlider = [...registry.get("light-fine").children].find((r) => r.children[0].textContent === "光束张角");
+  const coneSlider = [...registry.get("light-fine").children].find((r) => r.children[0].textContent === "光锥角度");
   ok("the beam-angle slider exists", !!coneSlider, "");
 
   // the aim cone is drawn on the picture and follows the dial
@@ -1204,14 +1204,15 @@ console.log("\n[slider audit]");
         const i = y * AW + x;
         const v = 60 + 90 * (x / AW) + 40 * Math.sin(y * 0.15 + x * 0.05);
         img[i * 3] = v; img[i * 3 + 1] = v * 0.95; img[i * 3 + 2] = v * 0.9;
-        nrmS[i * 3] = 128 + 40 * Math.sin(x * 0.08);
-        nrmS[i * 3 + 1] = 128 + 40 * Math.cos(y * 0.08);
+        // 法线要有接近"掠射"的大倾角，轮廓光(rim)才测得到（edge=(1−N·V)^4）
+        nrmS[i * 3] = 128 + 300 * Math.sin(x * 0.08);
+        nrmS[i * 3 + 1] = 128 + 300 * Math.cos(y * 0.08);
         nrmS[i * 3 + 2] = 240;
       }
       realField = RL2.fieldFromNormals(nrmS, AW, AH, 3);
       const maskS = new Float32Array(AW * AH);
       for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
-        const dx = (x / AW - 0.45) / 0.22, dy = (y / AH - 0.55) / 0.42;
+        const dx = (x / AW - 0.45) / 0.30, dy = (y / AH - 0.55) / 0.52;
         maskS[y * AW + x] = dx * dx + dy * dy < 1 ? 1 : 0;
       }
       realMask = { w: AW, h: AH, data: maskS };

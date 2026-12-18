@@ -78,32 +78,32 @@ var DEFAULT_EL = 40;
 var SLIDERS = [
   // 转角/俯仰在 B+B2 模型里不再参与方向（方向 = 每像素指向灯），
   // 但状态里仍保留这两个字段，避免旧存档/旧测试报错；UI 上不再生成。
-  { key: "az", label: "灯头朝向", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
-  { key: "el", label: "灯头前后", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) {
+  { key: "az", label: "光从哪边来", min: 0, max: 359, step: 1, def: DEFAULT_AZ, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "el", label: "正面程度", min: 0, max: 89, step: 1, def: DEFAULT_EL, inLight: true, fmt: function (v) {
       // 0° = 灯头贴着画面（掠射，几乎照不亮正对镜头的面）；89° = 正对镜头
       if (v < 8) return "贴画面";
       return "正面 " + Math.round((v / 89) * 100) + "%";
     } },
   { key: "intensity", label: "强度", min: 0, max: 400, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
-  { key: "ambient", label: "环境光", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "ambient", label: "环境光冲淡", min: 0, max: 100, step: 1, def: 35, fmt: function (v) { return Math.round(v) + "%"; } },
   { key: "temp", label: "色温", min: 2000, max: 12000, step: 50, def: 5600, fmt: function (v) { return Math.round(v) + "K"; } },
   { key: "tint", label: "色调", min: -100, max: 100, step: 1, def: 0, bipolar: true, fmt: function (v) { return (v > 0 ? "+" : "") + Math.round(v); } },
   { key: "hue", label: "色相", min: 0, max: 360, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "°"; } },
-  { key: "structure", label: "明暗块面", min: 0, max: 100, step: 1, def: 50, fmt: function (v) { return Math.round(v); } },
-  { key: "relief", label: "起伏", min: 0, max: 300, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
-  { key: "material", label: "光面度", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
-  { key: "maskFeather", label: "边缘羽化", min: 0, max: 100, step: 5, def: 35, fmt: function (v) { return v === 0 ? "硬边" : Math.round(v) + "%"; } },
-  { key: "subjectOnly", label: "只打主体", min: 0, max: 100, step: 5, def: 100, fmt: function (v) { return v === 0 ? "全图" : Math.round(v) + "%"; } },
+  { key: "structure", label: "明暗简化", min: 0, max: 100, step: 1, def: 50, fmt: function (v) { return Math.round(v); } },
+  { key: "relief", label: "光的浓度", min: 0, max: 300, step: 5, def: 100, fmt: function (v) { return Math.round(v) + "%"; } },
+  { key: "material", label: "高光集中", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "maskFeather", label: "边缘柔和", min: 0, max: 100, step: 5, def: 35, fmt: function (v) { return v === 0 ? "硬边" : Math.round(v) + "%"; } },
+  { key: "subjectOnly", label: "只照主体", min: 0, max: 100, step: 5, def: 100, fmt: function (v) { return v === 0 ? "全图" : Math.round(v) + "%"; } },
   { key: "rim", label: "轮廓光", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "specular", label: "高光", min: 0, max: 100, step: 1, def: 45, fmt: function (v) { return Math.round(v) + "%"; } },
   // 名字必须直接说明它是"灯在主体前/后" —— 叫「灯头前后」时用户找不到怎么把灯挪到主体后面
-  { key: "headZ", label: "景深 前/后", min: -100, max: 100, step: 5, def: 0, inLight: true, fmt: function (v) { return v === 0 ? "同层" : (v > 0 ? "前 " : "后 ") + Math.abs(Math.round(v)) + "%"; } },
-  { key: "beamCone", label: "光束张角", min: 5, max: 120, step: 5, def: 60, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
-  { key: "coneDeg", label: "光照范围", min: 0, max: 100, step: 5, def: 50, inLight: true, fmt: function (v) { return v === 0 ? "聚光" : v >= 100 ? "大面光" : Math.round(v) + "%"; } },
+  { key: "headZ", label: "灯在人物前/后", min: -100, max: 100, step: 5, def: 0, inLight: true, fmt: function (v) { return v === 0 ? "同层" : (v > 0 ? "前 " : "后 ") + Math.abs(Math.round(v)) + "%"; } },
+  { key: "beamCone", label: "光锥角度", min: 5, max: 120, step: 5, def: 60, inLight: true, fmt: function (v) { return Math.round(v) + "°"; } },
+  { key: "coneDeg", label: "光照多远", min: 0, max: 100, step: 5, def: 50, inLight: true, fmt: function (v) { return v === 0 ? "聚光" : v >= 100 ? "大面光" : Math.round(v) + "%"; } },
   { key: "hazeDepth", label: "空气雾", min: 0, max: 100, step: 5, def: 60, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "beamCount", label: "光柱数", min: 1, max: 12, step: 1, def: 3, fmt: function (v) { return Math.round(v) + " 道"; } },
-  { key: "tyndall", label: "丁达尔", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
-  { key: "shadow", label: "投影", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "tyndall", label: "丁达尔光柱", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
+  { key: "shadow", label: "影子", min: 0, max: 100, step: 5, def: 0, fmt: function (v) { return v === 0 ? "关" : Math.round(v) + "%"; } },
   { key: "exposure", label: "曝光", min: -200, max: 200, step: 5, def: 0, bipolar: true, fmt: function (v) { return (v > 0 ? "+" : "") + (v / 100).toFixed(2) + " EV"; } }
 ];
 
@@ -1241,6 +1241,32 @@ function sleepMs(ms) {
   });
 }
 
+var PENDING_NORMAL_FILE = "comfy-pending-normal.json";
+
+/** 等法线时"已经提交的 prompt_id"落盘：重载/超时之后还能接着拿结果。 */
+async function readPendingNormalPrompt() {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var f = await folder.getEntry(PENDING_NORMAL_FILE);
+    var j = JSON.parse(await f.read());
+    return j && j.promptId ? j : null;
+  } catch (e) { return null; }
+}
+async function writePendingNormalPrompt(id, backend) {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var f = await folder.createFile(PENDING_NORMAL_FILE, { overwrite: true });
+    await f.write(JSON.stringify({ promptId: id, backend: backend, docKey: S.docKey, at: Date.now() }));
+  } catch (e) {}
+}
+async function clearPendingNormalPrompt() {
+  try {
+    var folder = await fsLocal.getDataFolder();
+    var f = await folder.getEntry(PENDING_NORMAL_FILE);
+    if (f) await f.remove();
+  } catch (e) {}
+}
+
 async function computeNormalsWithComfy() {
   var d = activeDoc();
   if (!d) {
@@ -1360,10 +1386,54 @@ async function computeNormalsWithComfy() {
       }
     }
 
-    setStatus("④ 排队计算法线（" + backendLabel + "）…");
-    var promptId = await Comfy.queuePrompt(S.comfyUrl, wf);
-    setStatus("⑤ 等待 ComfyUI 出图（" + promptId.slice(0, 8) + "）…");
-    var image = await Comfy.waitForPrompt(S.comfyUrl, promptId, undefined, { timeoutMs: 300000, intervalMs: 1000 });
+    // 上次提交过、但没等到结果的法线任务（超时/重载）：先把它接回来，而不是重新排队
+    var promptId = null;
+    var image = null;
+    var pending = null;
+    try { pending = await readPendingNormalPrompt(); } catch (ePend) {}
+    if (pending && pending.promptId) {
+      try {
+        var ph = await comfyJson("/history/" + pending.promptId);
+        var pe = ph && ph[pending.promptId];
+        if (pe && pe.status && pe.status.status_str === "error") {
+          pending = null;
+        } else if (pe) {
+          var pimg = Comfy.firstImage(pe);
+          if (pimg) {
+            image = pimg;
+            promptId = pending.promptId;
+            setStatus("⑤ 上次提交的法线已经算完（" + promptId.slice(0, 8) + "），直接取结果…");
+          }
+        }
+        if (!image && pending) {
+          var qNow = await comfyJson("/queue");
+          var inQueue2 = JSON.stringify(qNow || {}).indexOf(pending.promptId) >= 0;
+          if (inQueue2) {
+            promptId = pending.promptId;
+            setStatus("⑤ 上次提交的法线还在算（" + promptId.slice(0, 8) + "），不超时，继续等…");
+          }
+        }
+      } catch (ePend2) {}
+    }
+    if (!image && !promptId) {
+      setStatus("④ 排队计算法线（" + backendLabel + "）…");
+      promptId = await Comfy.queuePrompt(S.comfyUrl, wf);
+      await writePendingNormalPrompt(promptId, backendLabel);
+      setStatus("⑤ 等待 ComfyUI 出图（" + promptId.slice(0, 8) + "）…");
+    }
+    if (!image) {
+      // **不设超时**：法线只是慢，等到出结果为止；等多久都行
+      var _tickN = setInterval(function () {
+        try {
+          setStatus("⑤ 等待 ComfyUI 计算法线（" + promptId.slice(0, 8) + "）… " +
+            Math.round((Date.now() - t0) / 1000) + " 秒（不超时）");
+        } catch (eTickN) {}
+      }, 5000);
+      try {
+        image = await Comfy.waitForPrompt(S.comfyUrl, promptId, undefined, { timeoutMs: 0, intervalMs: 1500 });
+      } finally { clearInterval(_tickN); }
+    }
+    await clearPendingNormalPrompt();
     var outBytes = await Comfy.fetchImage(S.comfyUrl, image);
     if (!outBytes || outBytes.length < 200) throw new Error("取回的法线图是空的，检查工作流是否接到了 SaveImage");
 
@@ -3300,7 +3370,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.72.0";
+var BUILD = "3.72.1";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

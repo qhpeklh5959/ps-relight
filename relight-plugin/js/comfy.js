@@ -251,10 +251,12 @@
   async function waitForPrompt(base, promptId, fetchImpl, opts) {
     var f = fetchImpl || fetch;
     var o = opts || {};
-    var timeout = o.timeoutMs || 180000;
+    // timeoutMs <= 0 → 永不超时（法线这种"晚一点也要拿到"的任务用）
+    var timeout = o.timeoutMs === undefined ? 180000 : o.timeoutMs;
     var interval = o.intervalMs || 800;
     var t0 = Date.now();
-    while (Date.now() - t0 < timeout) {
+    for (;;) {
+      if (timeout > 0 && Date.now() - t0 > timeout) break;
       var res = await f(join(base, "/history/" + promptId));
       if (res.ok) {
         var json = await res.json();
@@ -271,7 +273,8 @@
         setTimeout(r, interval);
       });
     }
-    throw new Error("等待超时（" + Math.round(timeout / 1000) + " 秒）");
+    if (timeout > 0) throw new Error("等待超时（" + Math.round(timeout / 1000) + " 秒）");
+    throw new Error("等待被中断");
   }
 
   /** Download one output image as bytes. */
@@ -303,6 +306,7 @@
     uploadImage: uploadImage,
     queuePrompt: queuePrompt,
     waitForPrompt: waitForPrompt,
-    fetchImage: fetchImage
+    fetchImage: fetchImage,
+    firstImage: firstImage
   };
 });
