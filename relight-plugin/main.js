@@ -1391,8 +1391,16 @@ async function computeNormalsWithComfy() {
     var image = null;
     var pending = null;
     try { pending = await readPendingNormalPrompt(); } catch (ePend) {}
+    // 只有"同一张文档"的上次任务才能接回来 —— 换了图还去接旧结果，
+    // 会把上一张图的法线装到新图上（用户："我用新图算法线，你咋读之前的图去了？"）
+    if (pending && pending.promptId && pending.docKey !== S.docKey) {
+      previewLog("pending normal prompt belongs to another document (" + pending.docKey +
+        "), current is " + S.docKey + " — ignoring it");
+      pending = null;
+    }
     if (pending && pending.promptId) {
       try {
+        previewLog("resuming pending normal prompt " + pending.promptId + " (doc " + pending.docKey + ")");
         var ph = await comfyJson("/history/" + pending.promptId);
         var pe = ph && ph[pending.promptId];
         if (pe && pe.status && pe.status.status_str === "error") {
@@ -3370,7 +3378,7 @@ function looksLikeNormalDocument(d) {
   }
 }
 
-var BUILD = "3.72.2";
+var BUILD = "3.72.3";
 
 function setDocInfo(d, size) {
   if (!dom.docInfo) return;

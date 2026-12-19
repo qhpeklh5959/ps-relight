@@ -9986,3 +9986,35 @@ dnEff = 0.5 * (dnEff + Math.sqrt(dnEff*dnEff + termSoft*termSoft));
 | **改后** | **5.13** | **25** |
 
 108 项全绿。
+
+---
+
+## 333. 3.72.3：换新图点「算法线」却装上了上一张图的法线
+
+### 原因
+
+3.72.0 的「等法线不超时」加了"接回上次那个 ComfyUI 任务"的机制（`comfy-pending-normal.json`
+里存 promptId + docKey）。**但接回时没检查 docKey**：
+
+```
+comfy-pending-normal.json : promptId 8aca9551…, docKey "6030:6336x9504"   ← 旧图
+当前文档 SEV00084.psd id=6654 → docKey "6654:6336x9504"                  ← 新图
+```
+
+新图上点「算法线」→ 读到旧 pending → 旧任务已完成 → 直接取回那张旧的法线图并装进新文档。
+
+### 修法
+
+```js
+if (pending && pending.docKey !== S.docKey) {
+  previewLog("pending normal prompt belongs to another document … — ignoring it");
+  pending = null;          // 忽略，接着给当前图排队一个新任务
+}
+```
+
+同一文档才允许接回；JSON 里开始写 `resuming pending normal prompt … (doc …)` 日志。
+
+### 现在
+
+`decisions` 全绿 · `integrity` 全绿 · 108 项全绿 · 已装 **3.72.3** · 已推送。
+新图上的旧法线层需要重新点一次「算法线」才会换成新图的结果（重载到 3.72.3 后再点）。
